@@ -14,12 +14,19 @@ import { TextPart } from "@/components/parts/text-part"
 import { WebSearchPart } from "@/components/parts/web-search-part"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Message, MessageContent } from "@/components/ui/message"
+import { ToolDetails } from "@/components/parts/tool-details"
 import { Trace } from "@/components/ui/trace"
 
 type StepPart = Extract<
   ChatMessagePart,
   {
-    type: "reasoning" | "tool-github_repo" | "tool-ask_user" | "tool-web_search"
+    type:
+      | "reasoning"
+      | "tool-github_repo"
+      | "tool-ask_user"
+      | "tool-web_search"
+      | "tool-navigate"
+      | "tool-read_page"
   }
 >
 
@@ -75,6 +82,52 @@ export function ChatMessage({
                           message.metadata?.reasoningDurations?.[
                             reasoningParts.indexOf(part)
                           ]
+                        }
+                      />
+                    )
+                  case "tool-read_page":
+                    return (
+                      <ToolDetails
+                        key={part.toolCallId}
+                        title="Read current page"
+                        input={part.input}
+                        output={
+                          part.state === "output-available"
+                            ? part.output
+                            : undefined
+                        }
+                        error={
+                          part.state === "output-error"
+                            ? part.errorText
+                            : undefined
+                        }
+                        running={
+                          part.state === "input-available" && isStreaming
+                        }
+                      />
+                    )
+                  case "tool-navigate":
+                    return (
+                      <ToolDetails
+                        key={part.toolCallId}
+                        title={
+                          part.state === "output-error"
+                            ? "Navigation failed"
+                            : `Navigate to ${part.input?.destination ?? "page"}`
+                        }
+                        input={part.input}
+                        output={
+                          part.state === "output-available"
+                            ? part.output
+                            : undefined
+                        }
+                        error={
+                          part.state === "output-error"
+                            ? part.errorText
+                            : undefined
+                        }
+                        running={
+                          part.state === "input-available" && isStreaming
                         }
                       />
                     )
@@ -148,6 +201,8 @@ function isStepPart(part: ChatMessagePart): part is StepPart {
   return (
     part.type === "reasoning" ||
     part.type === "tool-github_repo" ||
+    part.type === "tool-navigate" ||
+    part.type === "tool-read_page" ||
     part.type === "tool-web_search"
   )
 }

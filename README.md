@@ -1,103 +1,91 @@
-# chatbot-template
+# React chat widget demo
 
-A minimal chatbot template built with Next.js, the [AI SDK](https://ai-sdk.dev), [shadcn/ui](https://ui.shadcn.com), [shadcn/react](https://ui.shadcn.com/docs/react/message-scroller), [shadcn/typeset](https://ui.shadcn.com/docs/typeset) and the [Vercel AI Gateway](https://vercel.com/docs/ai-gateway).
+A plain React + Vite workspace with a floating shadcn/ui chat panel. OpenAI responses stream through the Vercel AI SDK using a separate Node/Express endpoint. There is no Next.js runtime and no AI Gateway requirement.
 
-<p>
-  <a href="https://github.com/shadcn-ui/chatbot-template/stargazers"><img src="https://shieldcn.dev/github/stars/shadcn-ui/chatbot-template.svg?variant=secondary&size=xs" alt="GitHub stars" /></a>
-  <a href="https://github.com/shadcn-ui/chatbot-template/forks"><img src="https://shieldcn.dev/github/forks/shadcn-ui/chatbot-template.svg?variant=secondary&size=xs" alt="GitHub forks" /></a>
-  <a href="https://github.com/shadcn-ui/chatbot-template/blob/main/LICENSE"><img src="https://shieldcn.dev/github/license/shadcn-ui/chatbot-template.svg?variant=secondary&size=xs" alt="License" /></a>
-</p>
+## Run
 
-## Features
+Use Node 22+ and pnpm 10.
 
-- Streaming chat with markdown rendering and shadcn/typeset
-- Tool calling example
-- Web search via each provider's built-in search tool
-- Human-in-the-loop questionnaire. The model can ask clarifying questions, answered with the shadcn questionnaire component
-
-## Deploy
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshadcn-ui%2Fchatbot-template&project-name=chatbot-template&repository-name=chatbot-template)
-
-That's it — no configuration needed. Vercel deployments authenticate to the AI Gateway automatically via OIDC, and usage runs on your team's [AI Gateway credits](https://vercel.com/docs/ai-gateway/pricing).
-
-## Local development
-
-```bash
+```sh
 pnpm install
-```
-
-Then give the app a gateway credential, either by pulling an OIDC token from your linked Vercel project:
-
-```bash
-vercel link
-vercel env pull
-```
-
-or by creating an API key in the Vercel dashboard (**AI Gateway → API Keys**) and adding it to `.env.local`:
-
-```bash
-cp .env.example .env.local
-# then set AI_GATEWAY_API_KEY=...
-```
-
-Start the dev server:
-
-```bash
 pnpm dev
 ```
 
-## Configuration
+Open http://127.0.0.1:3100. The server reads `OPENAI_API_KEY` from `.env.local`, then `.env`, without overriding an existing process variable. Keep the key server-side; never use a `VITE_` prefix. Restart after editing environment files.
 
-| Env var              | Required       | Description                                                  |
-| -------------------- | -------------- | ------------------------------------------------------------ |
-| `AI_GATEWAY_API_KEY` | Local dev only | AI Gateway API key. Not needed on Vercel deployments (OIDC). |
+```sh
+pnpm typecheck
+pnpm lint
+pnpm build
+pnpm start
+```
 
-The model list lives in [lib/models.ts](lib/models.ts) — the first entry is the default model.
+`pnpm start` serves the built frontend and chat API. `PORT` overrides 3100. The sample binds to localhost.
+
+## Components and examples
+
+The chat uses the official [shadcn chat pattern](https://ui.shadcn.com/docs/ai-elements/base/chat) and [tool pattern](https://ui.shadcn.com/docs/ai-elements/base/tool). Existing Message Scroller, Message, Bubble, Input Group, Trace, and Code Block components are reused. The tool pattern is adapted so inputs are expandable while a call runs and results are expandable when it finishes.
+
+- `components/chat-widget.tsx`: reusable launcher and panel; conversation stays mounted when minimized. New chat resets the conversation.
+- `components/chat.tsx`: AI SDK `useChat`, messages, model selector, stop/retry, and questionnaires.
+- `components/parts/tool-details.tsx`: expandable tool inputs, outputs, and errors.
+- `src/main.tsx`: illustrative workspace with sample data and tool-controlled navigation that preserves active voice connections.
+- `server/chat.ts`: streaming handler, model allowlist, validation, and tool execution.
+- `server/index.ts`: environment loading, HTTP streaming, Vite development middleware, and production static hosting.
+- `lib/models.ts`: Luna 6, Sol 6.2, and Astra 6; first model is the default.
+- `tools/`: GitHub repository lookup, OpenAI web search, and interactive questions.
+
+This uses the AI SDK protocol, not AG-UI. Conversations and the selected model are saved in sessionStorage and restored on refresh or same-origin page navigation in the same browser tab. New chat clears the saved conversation. The dummy workspace has no persisted project or team data.
 
 ## Security
 
-The `/api/chat` route is **public and unauthenticated** — every request spends your AI Gateway credits. That's fine for a personal demo, but before putting it in front of real traffic you should:
+The chat endpoint is unauthenticated and uses the configured OpenAI account. Before exposing it publicly, add authentication and rate limits. Requests are limited to 1 MB, allowed models, bounded output tokens and tool steps. Client disconnects cancel generation.
 
-- **Rate limit it.** Add [Vercel Firewall / WAF](https://vercel.com/docs/security/vercel-waf) rules or [`@upstash/ratelimit`](https://github.com/upstash/ratelimit-js) so a single client can't drain your credits (denial-of-wallet).
-- **Cap spend.** Set an [AI Gateway spend limit](https://vercel.com/docs/ai-gateway/observability-and-spend/budgets) as a backstop.
-- **Add auth** if the chatbot isn't meant to be public.
+MIT — see LICENSE.
 
-The route already validates the request body, restricts models to [lib/models.ts](lib/models.ts), caps output tokens and step count, and aborts generation on client disconnect — but those bound a single request, not overall volume.
+## Voice input
 
-## How it works
+Use the cog beside the widget’s +/− buttons to select a voice mode. The choice is saved in localStorage:
 
-- [app/api/chat/route.ts](app/api/chat/route.ts) streams responses with `streamText`
-- [components/chat.tsx](components/chat.tsx) renders the conversation with `useChat` and shadcn chat primitives.
-- [tools/](tools) defines the tools — one file per tool (the filename is the model-facing tool name), composed in [tools/index.ts](tools/index.ts): a server-executed GitHub repo lookup, the interactive `ask_user` questionnaire, and provider-native web search.
+- **Browser speech-to-text:** native browser recognition, no OpenAI key. Fills the draft; nothing sends automatically.
+- **OpenAI Whisper:** records audio, then uploads it to the server’s `/api/speech/whisper` endpoint when stopped. The server uses `whisper-1`; Send automatically stops recording, waits for transcription, and sends the result. You can also stop separately to review the draft.
+- **OpenAI real-time dictation:** streams microphone audio to a transcription-only WebRTC session with `gpt-live-transcribe`. Partial words appear in the draft. Send automatically stops recording and waits for the final transcript before sending. You can also stop separately to review the draft. It never speaks back. Optional **Keep connection primed** prepares and reuses the connection while this chat is open, including between messages. Priming does not request microphone access: the audio sender has no track until Record is pressed. Stop/Send detaches the track and stops capture. Switching modes, turning priming off, minimizing, or starting a new chat closes the connection. The setting defaults off and is saved locally. Wait for Listening before speaking; the first microphone permission request can still add delay.
+- **GPT-Live-1.1 conversation:** starts a separate full-duplex voice session with audio playback and captions. Uses `gpt-live-1.1` client delegation to the server-side Vercel AI SDK agent, with the selected chat model and shared navigation, GitHub, and supported web-search tools. The backend receives text-chat context, voice transcripts, current page, and completed task summaries. Clarification is spoken rather than displayed as an interactive questionnaire. Voice tool activity appears in the message scroller. End conversation closes the session; minimizing or changing modes also ends it.
 
-## Tool parts
+The three OpenAI modes use the existing server-side OpenAI credential. Keys and short-lived credentials are never sent to the frontend. Microphone permission is required. Live modes require WebRTC and model access; sessions start only when you press the microphone/start control. Whisper is limited to 24 MB per recording. Switching mode or minimizing during dictation cancels unfinished recording/transcription; completed draft text remains.
 
-Assistant messages are a list of typed parts. [components/chat-message.tsx](components/chat-message.tsx) switches on `part.type` and delegates each one to a component in [components/parts/](components/parts):
+References: [Whisper/file transcription](https://developers.openai.com/api/docs/guides/speech-to-text), [Realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription), [GPT-Live WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live).
 
-| Part type          | Component                                                          | Renders                                                                                                                                       |
-| ------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `text`             | [text-part.tsx](components/parts/text-part.tsx)                   | Markdown via react-markdown and shadcn/typeset.                                                                                                |
-| `tool-github_repo` | [github-repo-part.tsx](components/parts/github-repo-part.tsx)     | A spinner while the lookup runs, then a linked stat line (stars, forks, language).                                                             |
-| `tool-web_search`  | [web-search-part.tsx](components/parts/web-search-part.tsx)       | A "Searching the web…" status while the search runs, then a persistent "Searched the web" line per search.                                     |
-| `tool-ask_user`    | [ask-user-part.tsx](components/parts/ask-user-part.tsx)           | The answered questions inline. Pending questions render in [question-card.tsx](components/question-card.tsx), pinned to the scroller bottom.   |
-| `source-url`       | [sources-part.tsx](components/parts/sources-part.tsx)             | Web search citations, deduped into a "Searched N websites" drawer once the message finishes streaming.                                         |
 
-Tool parts move through states as the stream progresses — `input-streaming` → `input-available` → `output-available` (or `output-error`) — and each component switches on `part.state` to show progress, results, and failures.
+## Host-controlled navigation
 
-### Adding your own tool
-
-1. Create `tools/<name>.ts` (the filename is the model-facing tool name) exporting a `tool()` with a `description`, an `inputSchema`, and an `execute` function (omit `execute` for tools the user answers in the UI, like `ask_user`), then register it in [tools/index.ts](tools/index.ts).
-2. Add a part component in [components/parts/](components/parts) and a `case "tool-<name>"` in [chat-message.tsx](components/chat-message.tsx).
-
-Message types are inferred from the tool definitions via `InferUITools`, so `part.input` and `part.output` are fully typed in your part component — renaming a tool field is a build error, not a silent `undefined`.
-
-## Adding components
-
-```bash
-npx shadcn@latest add button
+```tsx
+<ChatWidget
+  storageKey="my-app:assistant"
+  destinations={[
+    { id: "projects", label: "Projects", url: "/projects" },
+    { id: "team", label: "Team", url: "/team" },
+  ]}
+  onNavigate={(url) => window.location.assign(url)}
+/>
 ```
 
-## License
+No router is required. The host supplies the destination list and callback; a router-based host can provide its own callback instead. The `navigate` tool accepts a destination ID, resolves it against the host list, and rejects external origins and non-HTTP URLs. It waits for the current response to finish and saves tool results before calling the host. If storage fails, tool navigation is cancelled with an error rather than losing history. Callback errors are shown in the chat. The tool result records a navigation request, not proof that the destination loaded.
 
-MIT — see [LICENSE](LICENSE).
+Embed the widget with the same storage key on every destination page. The host must serve those URLs (the demo server already does). Session storage is tab- and origin-scoped; it does not transfer history to another domain. The panel's open state is also restored. Unfinished calls are not automatically replayed after reload, and unsent drafts are not persisted.
+
+Run persistence and navigation checks with `node --import tsx --test tests/chat-session.test.ts`.
+
+### Page and conversation context
+
+Live sessions are seeded with recent user/assistant history and the current app title/path. Switching back to text or dictation keeps voice turns in the chat history. Navigation updates the running voice session's page identity. The shared `read_page` tool returns a fresh snapshot captured for each backend request, limited to visible text inside `data-assistant-page`; it excludes the assistant panel, hidden content, form fields, editable content, and `data-assistant-private` regions. It cannot read other tabs. After navigation, a subsequent request captures the new page.
+
+### Optional cost display
+
+**Display costs** is off by default and saved locally. One pill beside the microphone shows cumulative estimated USD for the connection. Starting a new voice/transcription connection, a Whisper recording, or New chat resets it. Stopping Live closes the connection (no paid standby) and leaves its final total visible. Duplicate cumulative Live usage reports replace the previous audio amount; late results from an older connection cannot change the new total.
+
+Live settings include an inactivity timeout in seconds (default 60, 0 disables). Only nonempty input/output transcript deltas refresh it. On expiry, the microphone stops and the Live session closes; click the voice button to reconnect. Usage updates and backend traces do not reset the timer. Internal backend progress traces are not displayed.
+
+Estimates use OpenAI Standard rates verified on 2026-12-04: selected model input/output/cache usage, web-search calls, Live audio at $0.05/minute, live transcription at $0.017/minute, and Whisper at $0.006/minute. Transcription uses reported duration when available, otherwise recorded microphone duration. Live standby is not configured. Costs are estimates rather than invoices: missing usage, failed/aborted requests, account discounts, and future rate changes can cause differences. Usage is tracked even when pills are hidden, so toggling display does not reset it. Source: https://developers.openai.com/api/docs/pricing
+
+When GPT-Live is selected, a black circular waveform button appears beside the dictation microphone. It starts voice, shows a spinner while connecting, and becomes a stop control during a session. The text composer remains available. The microphone uses browser dictation in this mode and is disabled while live voice owns the microphone. Other configured dictation modes retain their existing microphone behavior.

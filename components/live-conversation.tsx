@@ -1,0 +1,379 @@
+import { useVoiceTimeout } from "@/lib/voice-settings"
+import { createInactivityTimer } from "@/lib/voice-inactivity"
+import { useCosts } from "@/lib/cost-context"
+import { audioCost } from "@/lib/costs"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { AudioLines, LoaderCircle, Square, Volume2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  openVoiceConnection,
+  type VoiceConnection,
+} from "@/lib/voice-connection"
+
+import { buildLiveContext, readPageContext } from "@/lib/page-context"
+import { groupVoiceTranscript } from "@/lib/live-transcript"
+import { resolveDestination, type NavigationOptions } from "@/lib/chat-session"
+import type { VoiceFragment } from "@/lib/live-transcript"
+
+export function LiveConversation({
+  active,
+  disabled = false,
+  onRunningChange,
+  onFragment,
+  navigation,
+  model,
+  history,
+  historyMessages,
+}: {
+  disabled?: boolean
+  onRunningChange: (running: boolean) => void
+  active: boolean
+  navigation?: NavigationOptions
+  model: string
+  historyMessages: { role: string; text: string }[]
+  history: string
+  onFragment: (fragment: VoiceFragment) => void
+}) {
+  const costs = useCosts()
+  const timeoutSeconds = useVoiceTimeout()
+  const inactivity = useRef<ReturnType<typeof createInactivityTimer> | null>(
+    null
+  )
+  const [notice, setNotice] = useState("")
+  const [state, setState] = useState<
+    "idle" | "connecting" | "connected" | "closing"
+  >("idle")
+  useEffect(() => {
+    onRunningChange(state !== "idle")
+  }, [state, onRunningChange])
+  useEffect(() => () => onRunningChange(false), [onRunningChange])
+  const [error, setError] = useState("")
+  const [playbackBlocked, setPlaybackBlocked] = useState(false)
+  const backend = useRef<AbortController | null>(null)
+  const latest = useRef({
+    navigation,
+    model,
+    history,
+    historyMessages,
+  })
+  latest.current = { navigation, model, history, historyMessages }
+  const audio = useRef<HTMLAudioElement>(null)
+  const connection = useRef<VoiceConnection | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const closing = useRef(false)
+  const mounted = useRef(true)
+  const cleanup = useCallback(() => {
+    inactivity.current?.cancel()
+    backend.current?.abort()
+    clearTimeout(timer.current)
+    connection.current?.close()
+    connection.current = null
+    closing.current = false
+    if (mounted.current) setState("idle")
+  }, [])
+  const stop = useCallback(() => {
+    if (!connection.current || closing.current) return
+    inactivity.current?.cancel()
+    backend.current?.abort()
+    closing.current = true
+    connection.current.mute()
+    audio.current?.pause()
+    if (mounted.current) setState("closing")
+    if (!connection.current.send({ type: "session.close" })) {
+      cleanup()
+      return
+    }
+    timer.current = setTimeout(() => {
+      if (mounted.current)
+        setError(
+          "Connection closed without confirmation of final session usage."
+        )
+      cleanup()
+    }, 15000)
+  }, [cleanup])
+  useEffect(() => {
+    if (!active) stop()
+  }, [active, stop])
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      stop()
+    }
+  }, [stop])
+
+  useEffect(() => {
+    if (state !== "connected") return
+    const watchdog = createInactivityTimer(timeoutSeconds, () => {
+      setNotice("Voice ended due to inactivity. Click voice to reconnect.")
+      stop()
+    })
+    inactivity.current = watchdog
+    watchdog.touch()
+    return () => {
+      watchdog.cancel()
+      inactivity.current = null
+    }
+  }, [state, timeoutSeconds, stop])
+
+  // Host navigation changes props without unmounting the voice session.
+  const pagePath = location.pathname
+  useEffect(() => {
+    if (state !== "connected") return
+    const page = readPageContext()
+    connection.current?.send({
+      type: "session.thinking.append",
+      event_id: crypto.randomUUID(),
+      delegation_id: null,
+      content: `Current workspace page: ${page.title.slice(0, 120)}, ${page.path.slice(0, 180)}. Use backend read_page for its visible contents.`,
+    })
+  }, [pagePath, state])
+
+  function start() {
+    if (!active || disabled || connection.current || !audio.current) return
+    setError("")
+    setNotice("")
+    const session = crypto.randomUUID()
+    let costConnection = ""
+    const fragments: VoiceFragment[] = []
+    const seen = new Set<string>()
+    const outcomes: string[] = []
+    const taskController = new AbortController()
+    backend.current = taskController
+    let revision = 0
+    const delegate = async (id: string) => {
+      if (seen.has(id) || taskController.signal.aborted) return
+      seen.add(id)
+      const taskRevision = ++revision
+      const context = latest.current
+      try {
+        const transcript = groupVoiceTranscript(fragments)
+          .map((turn) => `${turn.role}: ${turn.text}`)
+          .join("\n")
+        if (!transcript.trim())
+          throw new Error(
+            "I did not receive the request transcript. Please repeat it."
+          )
+        const response = await fetch("/api/speech/agent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: taskController.signal,
+          body: JSON.stringify({
+            transcript: transcript.slice(-60000),
+            history: (
+              context.historyMessages
+                .map((message) => `${message.role}: ${message.text}`)
+                .join("\n") +
+              "\nCompleted backend tasks (do not repeat):\n" +
+              outcomes.join("\n")
+            ).slice(-30000),
+            model: context.model,
+            destinations: context.navigation?.destinations ?? [],
+            page: location.pathname,
+            pageContext: readPageContext(),
+          }),
+        })
+        const result = (await response.json()) as {
+          costUsd?: number
+          text?: string
+          destination?: string
+          tools?: string[]
+          error?: string
+        }
+        if (!response.ok)
+          throw new Error(result.error || "Backend request failed.")
+        if (taskController.signal.aborted || taskRevision !== revision) return
+        if (typeof result.costUsd === "number")
+          costs.record(costConnection, id, "Voice backend", result.costUsd)
+        let spoken = result.text || "The backend completed the request."
+        if (result.destination) {
+          if (!context.navigation)
+            throw new Error("Workspace navigation is unavailable.")
+          const url = resolveDestination(
+            result.destination,
+            context.navigation.destinations,
+            location.origin
+          )
+          await context.navigation.onNavigate(url)
+          spoken = `Opened ${result.destination}.`
+        }
+        outcomes.push(spoken)
+        // Keep each append comfortably below the Live 500-token limit.
+        for (const chunk of spoken.match(/[\s\S]{1,300}/g) ?? []) {
+          connection.current?.send({
+            type: "session.commentary.append",
+            event_id: crypto.randomUUID(),
+            delegation_id: id,
+            content: chunk,
+          })
+        }
+      } catch (cause) {
+        if (taskController.signal.aborted || taskRevision !== revision) return
+        const message =
+          cause instanceof Error ? cause.message : "Voice backend failed."
+        setError(message)
+        connection.current?.send({
+          type: "session.commentary.append",
+          event_id: crypto.randomUUID(),
+          delegation_id: id,
+          content: message.slice(0, 300),
+        })
+      }
+    }
+    setPlaybackBlocked(false)
+    setState("connecting")
+    connection.current = openVoiceConnection({
+      mode: "live",
+      context: buildLiveContext(
+        readPageContext(),
+        latest.current.historyMessages
+      ),
+      audio: audio.current,
+      onError: (message) => {
+        if (mounted.current) setError(message)
+        cleanup()
+      },
+      onEvent: (event) => {
+        if (event.type === "session.started") costConnection = costs.reset()
+        if (
+          event.type === "session.usage.updated" ||
+          event.type === "session.closed"
+        ) {
+          const usage = event.usage as { seconds?: unknown } | undefined
+          if (typeof usage?.seconds === "number")
+            costs.record(
+              costConnection,
+              session,
+              "Live voice audio",
+              audioCost("live", usage.seconds)
+            )
+        }
+        if (event.type === "session.closed") {
+          cleanup()
+          return
+        }
+        if (!mounted.current) return
+        if (event.type === "session.delegation.created") {
+          const delegation = event.delegation as
+            { id?: unknown; target?: unknown } | undefined
+          if (
+            delegation?.target === "client" &&
+            typeof delegation.id === "string"
+          )
+            void delegate(delegation.id)
+        }
+        if (event.type === "session.started") setState("connected")
+        if (event.type === "playback.blocked") setPlaybackBlocked(true)
+        const speaker =
+          event.type === "session.input_transcript.delta"
+            ? "user"
+            : event.type === "session.output_transcript.delta"
+              ? "assistant"
+              : null
+        if (
+          speaker &&
+          typeof event.delta === "string" &&
+          typeof event.start_ms === "number" &&
+          typeof event.end_ms === "number"
+        ) {
+          const fragment: VoiceFragment = {
+            session,
+            speaker,
+            delta: event.delta,
+            start: event.start_ms,
+            end: event.end_ms,
+          }
+          if (event.delta.trim()) inactivity.current?.touch()
+          fragments.push(fragment)
+          onFragment(fragment)
+        }
+      },
+    })
+  }
+  const supported =
+    typeof RTCPeerConnection !== "undefined" &&
+    typeof navigator.mediaDevices?.getUserMedia === "function"
+  const label =
+    state === "idle"
+      ? "Start voice conversation"
+      : state === "connecting"
+        ? "Cancel voice connection"
+        : state === "closing"
+          ? "Ending voice conversation"
+          : "End voice conversation"
+  return (
+    <span className="relative inline-flex shrink-0 items-center">
+      <Button
+        type="button"
+        size="icon"
+        className="size-8 rounded-full bg-black text-white hover:bg-black/80 disabled:opacity-50"
+        aria-label={label}
+        aria-pressed={state === "connected"}
+        title={!supported ? "Live voice is unavailable in this browser" : label}
+        disabled={
+          state === "closing" ||
+          (state === "idle" && (!supported || !active || disabled))
+        }
+        onClick={state === "idle" ? start : stop}
+      >
+        {state === "connecting" || state === "closing" ? (
+          <LoaderCircle className="size-4 animate-spin" />
+        ) : state === "connected" ? (
+          <Square className="size-3.5 fill-current" />
+        ) : (
+          <AudioLines className="size-4" />
+        )}
+      </Button>
+      <audio
+        ref={audio}
+        autoPlay
+        aria-label="Assistant voice playback"
+        className="hidden"
+      />
+      <span role="status" className="sr-only">
+        {state === "connected"
+          ? "Listening and speaking"
+          : state === "connecting"
+            ? "Connecting voice"
+            : state === "closing"
+              ? "Ending voice"
+              : "Voice ready"}
+      </span>
+      {playbackBlocked && state === "connected" && (
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          aria-label="Play assistant voice"
+          title="Play assistant voice"
+          onClick={() => {
+            void audio.current
+              ?.play()
+              .then(() => setPlaybackBlocked(false))
+              .catch(() =>
+                setError("Could not play assistant audio. Try again.")
+              )
+          }}
+        >
+          <Volume2 className="size-4" />
+        </Button>
+      )}
+      {notice && !error && (
+        <span
+          role="status"
+          className="absolute right-0 bottom-full z-10 mb-2 w-56 rounded-lg border bg-background p-2 text-xs shadow-sm"
+        >
+          {notice}
+        </span>
+      )}
+      {error && (
+        <span
+          role="alert"
+          className="absolute right-0 bottom-full z-10 mb-2 w-64 rounded-lg border bg-background p-2 text-xs text-destructive shadow-sm"
+        >
+          {error}
+        </span>
+      )}
+    </span>
+  )
+}

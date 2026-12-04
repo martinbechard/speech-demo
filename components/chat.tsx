@@ -4,9 +4,22 @@ import * as React from "react"
 import { useChat } from "@ai-sdk/react"
 import { lastAssistantMessageIsCompleteWithToolCalls } from "ai"
 
-import { type GatewayModel } from "@/lib/models"
+import {
+  readSession,
+  saveSession,
+  resolveDestination,
+  type NavigationOptions,
+} from "@/lib/chat-session"
+
+import { createMessageOrder } from "@/lib/message-order"
+import { useCosts } from "@/lib/cost-context"
+import { readPageContext } from "@/lib/page-context"
+import { type ChatModel } from "@/lib/models"
 import { type ChatUIMessage } from "@/tools"
 import { ChatMessage } from "@/components/chat-message"
+import { groupVoiceTranscript, type VoiceFragment } from "@/lib/live-transcript"
+import { LiveConversation } from "@/components/live-conversation"
+import { useVoiceProvider } from "@/lib/voice-settings"
 import { PromptForm } from "@/components/prompt-form"
 import { QuestionCard } from "@/components/question-card"
 import { StatusIcon } from "@/components/status-icon"
@@ -30,11 +43,51 @@ import {
 } from "@/components/ui/message-scroller"
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace"
 
-export function Chat({ models }: { models: GatewayModel[] }) {
-  const [model, setModel] = React.useState(models[0]?.id ?? "")
+export function Chat({
+  models,
+  active = true,
+  navigation,
+  storageKey,
+}: {
+  models: ChatModel[]
+  active?: boolean
+  navigation?: NavigationOptions
+  storageKey: string
+}) {
+  const costs = useCosts()
+  const voiceProvider = useVoiceProvider()
+  const [voiceRunning, setVoiceRunning] = React.useState(false)
+  const [messageOrder] = React.useState(createMessageOrder)
+  const [voiceFragments, setVoiceFragments] = React.useState<VoiceFragment[]>(
+    []
+  )
+  const onVoiceFragment = React.useCallback(
+    (fragment: VoiceFragment) => {
+      setVoiceFragments((current) => {
+        const next = [...current, fragment]
+        messageOrder.observe(groupVoiceTranscript(next))
+        return next
+      })
+    },
+    [messageOrder]
+  )
+  const voiceTurns = groupVoiceTranscript(voiceFragments)
+  const [initial] = React.useState(() => {
+    try {
+      return readSession(sessionStorage, storageKey)
+    } catch {
+      return { messages: [], model: "" }
+    }
+  })
+  const [model, setModel] = React.useState(initial.model || models[0]?.id || "")
+  const pendingNavigation = React.useRef<{ id: string; url: string } | null>(
+    null
+  )
+  const [navigationError, setNavigationError] = React.useState("")
 
   const {
     messages,
+    setMessages,
     sendMessage,
     regenerate,
     status,
@@ -42,10 +95,134 @@ export function Chat({ models }: { models: GatewayModel[] }) {
     error,
     addToolOutput,
   } = useChat<ChatUIMessage>({
-    // Resume the conversation automatically once the user has answered the
-    // ask_user questionnaire.
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+    messages: initial.messages,
+    // Navigation waits for the current stream to finish, then leaves the page.
+    sendAutomaticallyWhen: (options) =>
+      !options.messages
+        .at(-1)
+        ?.parts.some((part) => part.type === "tool-navigate") &&
+      lastAssistantMessageIsCompleteWithToolCalls(options),
+    onToolCall: ({ toolCall }) => {
+      if (toolCall.dynamic || toolCall.toolName !== "navigate") return
+      try {
+        if (!navigation)
+          throw new Error("Navigation is not configured by this host.")
+        if (pendingNavigation.current)
+          throw new Error("A navigation request is already pending.")
+        const url = resolveDestination(
+          toolCall.input.destination,
+          navigation.destinations,
+          location.origin
+        )
+        pendingNavigation.current = { id: toolCall.toolCallId, url }
+        setNavigationError("")
+        void addToolOutput({
+          tool: "navigate",
+          toolCallId: toolCall.toolCallId,
+          output: { url, status: "requested" },
+        })
+      } catch (error) {
+        void addToolOutput({
+          tool: "navigate",
+          toolCallId: toolCall.toolCallId,
+          state: "output-error",
+          errorText:
+            error instanceof Error ? error.message : "Navigation failed.",
+        })
+      }
+    },
   })
+
+  const timeline = messageOrder.merge<ChatUIMessage>(
+    messages,
+    voiceTurns.map((turn) => ({
+      id: turn.id,
+      role: turn.role,
+      parts: [{ type: "text", text: turn.text }],
+    }))
+  )
+
+  React.useEffect(() => {
+    if (voiceProvider === "live" || voiceTurns.length === 0) return
+    setMessages((current) =>
+      messageOrder.merge<ChatUIMessage>(
+        current,
+        voiceTurns.map((turn) => ({
+          id: turn.id,
+          role: turn.role,
+          parts: [{ type: "text" as const, text: turn.text }],
+        }))
+      )
+    )
+    setVoiceFragments([])
+  }, [voiceProvider, voiceTurns, setMessages, messageOrder])
+
+  React.useEffect(() => {
+    for (const message of messages)
+      for (const [id, cost] of Object.entries(
+        message.metadata?.costEvents ?? {}
+      )) {
+        costs.record(cost.connection, id, "Assistant reply", cost.usd)
+      }
+  }, [messages, costs.record])
+
+  const latestSession = React.useRef({ messages, model })
+  latestSession.current = { messages: timeline, model }
+  React.useEffect(() => {
+    try {
+      saveSession(sessionStorage, storageKey, { messages: timeline, model })
+    } catch {
+      /* Storage may be unavailable. */
+    }
+  }, [timeline, model, storageKey])
+  React.useEffect(() => {
+    const save = () => {
+      try {
+        saveSession(sessionStorage, storageKey, latestSession.current)
+      } catch {
+        /* Keep in-memory chat usable. */
+      }
+    }
+    window.addEventListener("pagehide", save)
+    return () => window.removeEventListener("pagehide", save)
+  }, [storageKey])
+  React.useEffect(() => {
+    const pending = pendingNavigation.current
+    if (!pending || status === "streaming" || status === "submitted") return
+    const part = messages
+      .flatMap((message) => message.parts)
+      .find(
+        (part) =>
+          part.type === "tool-navigate" && part.toolCallId === pending.id
+      )
+    if (!part || !("state" in part) || part.state !== "output-available") return
+    pendingNavigation.current = null
+    const navigate = async () => {
+      try {
+        if (
+          !saveSession(sessionStorage, storageKey, {
+            messages: timeline,
+            model,
+          })
+        )
+          throw new Error(
+            "Could not save this conversation. Navigation was cancelled."
+          )
+        await navigation?.onNavigate(pending.url)
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Navigation failed."
+        setNavigationError(message)
+        void addToolOutput({
+          tool: "navigate",
+          toolCallId: pending.id,
+          state: "output-error",
+          errorText: message,
+        })
+      }
+    }
+    void navigate()
+  }, [messages, timeline, model, status, navigation, storageKey, addToolOutput])
 
   const resolvedModel = models.some((m) => m.id === model)
     ? model
@@ -66,14 +243,15 @@ export function Chat({ models }: { models: GatewayModel[] }) {
 
   return (
     <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
-      {messages.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center p-6">
+      {messages.length === 0 &&
+      voiceTurns.length === 0 &&
+      voiceProvider !== "live" ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-4">
           <Empty>
             <EmptyHeader>
               <EmptyTitle>What can I help with?</EmptyTitle>
               <EmptyDescription>
-                Pick a model and start chatting. Responses stream through the
-                Vercel AI Gateway.
+                Ask a question, search the web, or explore a GitHub repository.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
@@ -81,7 +259,18 @@ export function Chat({ models }: { models: GatewayModel[] }) {
                 onSelect={(prompt) =>
                   sendMessage(
                     { text: prompt },
-                    { body: { model: resolvedModel } }
+                    {
+                      body: {
+                        model: resolvedModel,
+                        destinations: navigation?.destinations ?? [],
+                        pageContext: readPageContext(),
+                        costConnection: costs.current(),
+                        voiceHistory: voiceTurns
+                          .map((turn) => `${turn.role}: ${turn.text}`)
+                          .join("\n")
+                          .slice(-30000),
+                      },
+                    }
                   )
                 }
               />
@@ -92,8 +281,8 @@ export function Chat({ models }: { models: GatewayModel[] }) {
         <MessageScrollerProvider>
           <MessageScroller className="flex-1">
             <MessageScrollerViewport>
-              <MessageScrollerContent className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-6">
-                {messages.map((message) => (
+              <MessageScrollerContent className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-4">
+                {timeline.map((message) => (
                   <MessageScrollerItem
                     key={message.id}
                     messageId={message.id}
@@ -107,7 +296,16 @@ export function Chat({ models }: { models: GatewayModel[] }) {
                           ? () =>
                               regenerate({
                                 messageId: message.id,
-                                body: { model: resolvedModel },
+                                body: {
+                                  model: resolvedModel,
+                                  destinations: navigation?.destinations ?? [],
+                                  pageContext: readPageContext(),
+                                  costConnection: costs.current(),
+                                  voiceHistory: voiceTurns
+                                    .map((turn) => `${turn.role}: ${turn.text}`)
+                                    .join("\n")
+                                    .slice(-30000),
+                                },
                               })
                           : undefined
                       }
@@ -139,7 +337,18 @@ export function Chat({ models }: { models: GatewayModel[] }) {
                       tool: "ask_user",
                       toolCallId,
                       output: answer,
-                      options: { body: { model: resolvedModel } },
+                      options: {
+                        body: {
+                          model: resolvedModel,
+                          destinations: navigation?.destinations ?? [],
+                          pageContext: readPageContext(),
+                          costConnection: costs.current(),
+                          voiceHistory: voiceTurns
+                            .map((turn) => `${turn.role}: ${turn.text}`)
+                            .join("\n")
+                            .slice(-30000),
+                        },
+                      },
                     })
                   }
                 />
@@ -150,23 +359,77 @@ export function Chat({ models }: { models: GatewayModel[] }) {
         </MessageScrollerProvider>
       )}
 
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-2 px-6 pb-6">
+      <div className="mx-auto flex w-full max-w-2xl shrink-0 flex-col gap-2 px-4 pb-4">
+        {navigationError && (
+          <Alert variant="destructive">
+            <AlertTitle>Navigation failed</AlertTitle>
+            <AlertDescription>{navigationError}</AlertDescription>
+          </Alert>
+        )}
         {error && (
           <Alert variant="destructive">
             <AlertTitle>Request failed</AlertTitle>
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
-        <PromptForm
-          models={models}
-          model={resolvedModel}
-          onModelChange={setModel}
-          isBusy={isBusy}
-          onSubmit={(text) =>
-            sendMessage({ text }, { body: { model: resolvedModel } })
-          }
-          onStop={() => stop()}
-        />
+        <div>
+          <PromptForm
+            active={active}
+            voiceRunning={voiceRunning}
+            voiceControl={
+              voiceProvider === "live"
+                ? (dictating) => (
+                    <LiveConversation
+                      active={active}
+                      disabled={dictating}
+                      onRunningChange={setVoiceRunning}
+                      onFragment={onVoiceFragment}
+                      navigation={navigation}
+                      model={resolvedModel}
+                      historyMessages={timeline.map((message) => ({
+                        role: message.role,
+                        text: message.parts
+                          .filter((part) => part.type === "text")
+                          .map((part) => part.text)
+                          .join(""),
+                      }))}
+                      history={timeline
+                        .map(
+                          (message) =>
+                            `${message.role}: ${message.parts
+                              .filter((part) => part.type === "text")
+                              .map((part) => part.text)
+                              .join("")}`
+                        )
+                        .join("\n")}
+                    />
+                  )
+                : undefined
+            }
+            models={models}
+            model={resolvedModel}
+            onModelChange={setModel}
+            isBusy={isBusy}
+            onSubmit={(text) =>
+              sendMessage(
+                { text },
+                {
+                  body: {
+                    model: resolvedModel,
+                    destinations: navigation?.destinations ?? [],
+                    pageContext: readPageContext(),
+                    costConnection: costs.current(),
+                    voiceHistory: voiceTurns
+                      .map((turn) => `${turn.role}: ${turn.text}`)
+                      .join("\n")
+                      .slice(-30000),
+                  },
+                }
+              )
+            }
+            onStop={() => stop()}
+          />
+        </div>
       </div>
     </div>
   )

@@ -9,13 +9,13 @@ const suggestions = [
       "Tell me a short story. Format it in rich markdown: a title heading, a blockquote, a bulleted list, a table, and some bold and italic text.",
   },
   {
-    label: "What's new in Next.js",
+    label: "Find React docs",
     prompt:
-      "Search the web for the latest Next.js release and summarize what's new.",
+      "Search the web for the official React documentation and give me a quick starting point.",
   },
   {
     label: "Look up a repo",
-    prompt: "What are the GitHub stats for vercel/next.js?",
+    prompt: "What are the GitHub stats for facebook/react?",
   },
   {
     label: "Plan a dinner",
