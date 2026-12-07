@@ -1,3 +1,7 @@
+// AI attribution: Modified with AI assistance.
+// Responsibility: Manage optional primed dictation through the selected API server.
+// Design: public/design.html#api-routing
+import { useApiBase } from "@/lib/api-context"
 import { useCosts } from "@/lib/cost-context"
 import { audioCost } from "@/lib/costs"
 import * as React from "react"
@@ -17,6 +21,7 @@ type Turn = {
   deltas: Map<string, string>
 }
 
+/** Release the previous connection when the API origin or recording mode changes. */
 export function useRealtimeDictation(options: {
   value: string
   onChange: (value: string) => void
@@ -25,6 +30,7 @@ export function useRealtimeDictation(options: {
   keepPrimed: boolean
 }) {
   const costs = useCosts()
+  const apiBase = useApiBase()
   const costRef = React.useRef(costs)
   costRef.current = costs
   const latest = React.useRef(options)
@@ -101,6 +107,7 @@ export function useRealtimeDictation(options: {
         } else close()
       }
       connection.current = openVoiceConnection({
+        apiBase,
         mode: "realtime",
         prepareOnly: true,
         onError: fail,
@@ -194,7 +201,7 @@ export function useRealtimeDictation(options: {
         }
       }
     },
-    [close]
+    [close, apiBase]
   )
 
   React.useEffect(() => {

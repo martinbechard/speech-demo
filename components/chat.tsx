@@ -1,8 +1,15 @@
 "use client"
 
+// AI attribution: Modified with AI assistance.
+// Responsibility: Manage text and voice conversation state across workspace pages.
+// Design: public/design.html#api-routing
 import * as React from "react"
+import { useApiBase } from "@/lib/api-context"
 import { useChat } from "@ai-sdk/react"
-import { lastAssistantMessageIsCompleteWithToolCalls } from "ai"
+import {
+  DefaultChatTransport,
+  lastAssistantMessageIsCompleteWithToolCalls,
+} from "ai"
 
 import {
   readSession,
@@ -43,6 +50,7 @@ import {
 } from "@/components/ui/message-scroller"
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace"
 
+/** Render and persist the conversation using the selected API route. */
 export function Chat({
   models,
   active = true,
@@ -55,6 +63,15 @@ export function Chat({
   storageKey: string
 }) {
   const costs = useCosts()
+  const apiBase = useApiBase()
+  const transport = React.useMemo(
+    () =>
+      new DefaultChatTransport<ChatUIMessage>({
+        api: `${apiBase}/api/chat`,
+        credentials: "same-origin",
+      }),
+    [apiBase]
+  )
   const voiceProvider = useVoiceProvider()
   const [voiceRunning, setVoiceRunning] = React.useState(false)
   const [messageOrder] = React.useState(createMessageOrder)
@@ -95,6 +112,7 @@ export function Chat({
     error,
     addToolOutput,
   } = useChat<ChatUIMessage>({
+    transport,
     messages: initial.messages,
     // Navigation waits for the current stream to finish, then leaves the page.
     sendAutomaticallyWhen: (options) =>
@@ -132,6 +150,14 @@ export function Chat({
       }
     },
   })
+
+  // A route change ends the old stream; it never replays a request on another server.
+  React.useEffect(
+    () => () => {
+      void stop()
+    },
+    [apiBase, stop]
+  )
 
   const timeline = messageOrder.merge<ChatUIMessage>(
     messages,
@@ -251,7 +277,8 @@ export function Chat({
             <EmptyHeader>
               <EmptyTitle>What can I help with?</EmptyTitle>
               <EmptyDescription>
-                Ask a question, read the current page, or navigate the workspace.
+                Ask a question, read the current page, or navigate the
+                workspace.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>

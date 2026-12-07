@@ -1,7 +1,12 @@
+// AI attribution: Modified with AI assistance.
+// Responsibility: Handle speech requests with server-held OpenAI credentials.
+// Design: public/design.html#api-routing
 import express from "express"
+import { apiCors } from "./api-cors"
 import { liveContextSchema } from "@/lib/page-context"
 import { liveAgentInput, runLiveAgent } from "./live-agent"
 
+/** Build speech endpoints with injectable upstreams and demo CORS support. */
 export function transcriptionRouter({
   apiKey = () => process.env.OPENAI_API_KEY,
   request = fetch,
@@ -12,22 +17,7 @@ export function transcriptionRouter({
   agent?: typeof runLiveAgent
 } = {}) {
   const router = express.Router()
-  router.use((req, res, next) => {
-    res.setHeader("Cache-Control", "no-store")
-    const origin = req.get("origin")
-    if (
-      req.get("sec-fetch-site") === "cross-site" ||
-      (origin &&
-        origin !== `http://${req.get("host")}` &&
-        origin !== `https://${req.get("host")}`)
-    ) {
-      res
-        .status(403)
-        .json({ error: "Speech requests must come from this app." })
-      return
-    }
-    next()
-  })
+  router.use(apiCors())
   router.post("/agent", express.json({ limit: "256kb" }), async (req, res) => {
     const parsed = liveAgentInput.safeParse(req.body)
     if (!parsed.success) {

@@ -1,11 +1,23 @@
 // AI attribution: Modified with AI assistance.
-// Responsibility: Present voice preferences in a viewport-bounded settings dialog.
-import { useRef } from "react"
+// Responsibility: Present compact connection, voice, and display settings.
+// Design: public/design.html#api-routing
+import { useRef, useState } from "react"
 import { Settings, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { VoiceProvider } from "@/lib/voice-settings"
+import { normalizeNodeOrigin, type ApiConnection } from "@/lib/api-connection"
 
-/** Render voice preferences with persistent close controls and a scrollable body. */
+const voiceDescriptions: Record<VoiceProvider, string> = {
+  browser:
+    "Live dictation through your browser’s speech service. No OpenAI key required.",
+  whisper:
+    "Record, then transcribe when you stop. Uses the server’s OpenAI key.",
+  realtime:
+    "Fills your message while you speak. Stop to edit before sending. No spoken reply.",
+  live: "Two-way voice conversation: the assistant listens and speaks back. Uses the server’s OpenAI key.",
+}
+
+/** Keep section controls and close actions visible while the selected section scrolls. */
 export function VoiceSettings({
   voiceTimeout,
   onVoiceTimeoutChange,
@@ -15,6 +27,8 @@ export function VoiceSettings({
   onPrimeChange,
   displayCosts,
   onDisplayCostsChange,
+  apiConnection,
+  onApiConnectionChange,
 }: {
   voiceTimeout: number
   onVoiceTimeoutChange: (value: number) => void
@@ -24,16 +38,47 @@ export function VoiceSettings({
   onPrimeChange: (value: boolean) => void
   value: VoiceProvider
   onChange: (value: VoiceProvider) => void
+  apiConnection: ApiConnection
+  onApiConnectionChange: (value: ApiConnection) => string
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [section, setSection] = useState("Connection")
+  const [draft, setDraft] = useState(apiConnection)
+  const [error, setError] = useState("")
+  const [notice, setNotice] = useState("")
+  const changed =
+    draft.mode !== apiConnection.mode ||
+    draft.nodeOrigin !== apiConnection.nodeOrigin
+  function applyConnection() {
+    try {
+      const next = {
+        mode: draft.mode,
+        nodeOrigin:
+          draft.mode === "node"
+            ? normalizeNodeOrigin(draft.nodeOrigin, location.origin)
+            : apiConnection.nodeOrigin,
+      }
+      setNotice(onApiConnectionChange(next))
+      setDraft(next)
+      setError("")
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Check the server URL.")
+      setNotice("")
+    }
+  }
   return (
     <>
       <Button
         variant="ghost"
         size="icon"
-        aria-label="Voice input settings"
+        aria-label="Chat settings"
         aria-haspopup="dialog"
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          setDraft(apiConnection)
+          setError("")
+          setNotice("")
+          dialog.current?.showModal()
+        }}
       >
         <Settings />
       </Button>
@@ -48,148 +93,195 @@ export function VoiceSettings({
       >
         <div className="voice-settings-header flex items-center justify-between gap-4">
           <h2 id="voice-settings-title" className="text-lg font-semibold">
-            Voice input settings
+            Chat settings
           </h2>
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Close voice settings"
+            aria-label="Close settings"
             onClick={() => dialog.current?.close()}
           >
             <X />
           </Button>
         </div>
-        <div className="voice-settings-body">
-          <fieldset className="space-y-3">
-            <legend className="mb-3 text-sm font-medium">
-              Speech-to-text service
-            </legend>
-            <label className="voice-provider-option">
-              <input
-                type="radio"
-                name="voice-provider"
-                value="browser"
-                checked={value === "browser"}
-                onChange={() => onChange("browser")}
-              />
-              <span>
-                <strong>Browser speech-to-text</strong>
-                <small>
-                  Live dictation using your browser’s speech service. No OpenAI
-                  key required.
-                </small>
-              </span>
-            </label>
-            <label className="voice-provider-option">
-              <input
-                type="radio"
-                name="voice-provider"
-                value="whisper"
-                checked={value === "whisper"}
-                onChange={() => onChange("whisper")}
-              />
-              <span>
-                <strong>OpenAI Whisper</strong>
-                <small>
-                  Record, then transcribe when you stop. Uses your server’s
-                  OpenAI key.
-                </small>
-              </span>
-            </label>
-
-            <label className="voice-provider-option">
-              <input
-                type="radio"
-                name="voice-provider"
-                value="realtime"
-                checked={value === "realtime"}
-                onChange={() => onChange("realtime")}
-              />
-              <span>
-                <strong>OpenAI real-time dictation</strong>
-                <small>
-                  GPT-Live-Transcribe fills your message while you speak. Send
-                  stops recording automatically, or stop separately to edit. No
-                  spoken reply.
-                </small>
-              </span>
-            </label>
-            {value === "realtime" && (
-              <label className="flex items-start gap-3 px-3 text-sm">
-                <input
-                  type="checkbox"
-                  checked={primeDictation}
-                  onChange={(event) => onPrimeChange(event.target.checked)}
-                  className="mt-1"
-                />
-                <span>
-                  Keep connection primed
-                  <small className="mt-1 block text-muted-foreground">
-                    Prepare and reuse the connection while this chat is open.
-                    Microphone audio is sent only while recording. Switching
-                    modes or minimizing closes it.
-                  </small>
-                </span>
+        <nav className="settings-sections" aria-label="Settings sections">
+          {["Connection", "Voice", "Display"].map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={section === name}
+              aria-controls="settings-section"
+              onClick={() => setSection(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+        <div
+          id="settings-section"
+          className="voice-settings-body"
+          role="region"
+          aria-label={`${section} settings`}
+        >
+          {section === "Connection" && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                applyConnection()
+              }}
+              className="settings-stack"
+            >
+              <label className="settings-field">
+                Chat request route
+                <select
+                  value={draft.mode}
+                  onChange={(event) => {
+                    setDraft({
+                      ...draft,
+                      mode: event.target.value as ApiConnection["mode"],
+                    })
+                    setNotice("")
+                    setError("")
+                  }}
+                >
+                  <option value="quarkus">Through Quarkus (same origin)</option>
+                  <option value="node">Direct to Node</option>
+                </select>
               </label>
-            )}
-            <label className="voice-provider-option">
+              <p className="settings-help">
+                {draft.mode === "quarkus"
+                  ? "Use the page’s server to forward chat and speech requests. This is the default for the hybrid app."
+                  : "Send chat and speech requests to your Node server. The OpenAI key stays on that server."}
+              </p>
+              {draft.mode === "node" && (
+                <>
+                  <label className="settings-field">
+                    Node server URL
+                    <input
+                      type="url"
+                      required
+                      value={draft.nodeOrigin}
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-invalid={!!error}
+                      aria-describedby={
+                        error ? "connection-error" : "node-url-help"
+                      }
+                      placeholder="http://127.0.0.1:3100"
+                      onChange={(event) => {
+                        setDraft({ ...draft, nodeOrigin: event.target.value })
+                        setError("")
+                        setNotice("")
+                      }}
+                    />
+                  </label>
+                  <p id="node-url-help" className="settings-help">
+                    Use an origin only, without /api. The demo Node server
+                    accepts requests from any page origin.
+                  </p>
+                </>
+              )}
+              <p className="settings-help">
+                Applying a different route stops the current reply or OpenAI
+                voice session. Conversation and draft text stay here. Primed
+                dictation reconnects automatically.
+              </p>
+              {error && (
+                <p
+                  id="connection-error"
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
+                  {error}
+                </p>
+              )}
+              <Button type="submit" disabled={!changed}>
+                Apply connection
+              </Button>
+              <p role="status" className="settings-help">
+                {notice ||
+                  (changed
+                    ? "Connection changes are not applied yet."
+                    : "Connection preference is applied.")}
+              </p>
+            </form>
+          )}
+          {section === "Voice" && (
+            <div className="settings-stack">
+              <label className="settings-field">
+                Speech service
+                <select
+                  value={value}
+                  onChange={(event) =>
+                    onChange(event.target.value as VoiceProvider)
+                  }
+                >
+                  <option value="browser">Browser speech-to-text</option>
+                  <option value="whisper">OpenAI Whisper</option>
+                  <option value="realtime">OpenAI real-time dictation</option>
+                  <option value="live">GPT-Live-1.1 conversation</option>
+                </select>
+              </label>
+              <p className="settings-help">{voiceDescriptions[value]}</p>
+              {value === "realtime" && (
+                <label className="settings-toggle">
+                  <input
+                    type="checkbox"
+                    checked={primeDictation}
+                    onChange={(event) => onPrimeChange(event.target.checked)}
+                  />
+                  <span>
+                    Keep connection primed
+                    <small>
+                      Prepare and reuse the connection while chat is open. Audio
+                      is sent only while recording. Minimizing closes it.
+                    </small>
+                  </span>
+                </label>
+              )}
+              {value === "live" && (
+                <label className="settings-field">
+                  Inactivity timeout (seconds)
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={voiceTimeout}
+                    onChange={(event) => {
+                      const seconds = event.target.valueAsNumber
+                      if (Number.isFinite(seconds) && seconds >= 0)
+                        onVoiceTimeoutChange(seconds)
+                    }}
+                  />
+                  <small className="settings-help">
+                    End voice after this long without transcript activity. Set 0
+                    to disable.
+                  </small>
+                </label>
+              )}
+              <p className="settings-help">
+                Voice changes apply immediately and end the current recording or
+                session. OpenAI modes send microphone audio to OpenAI.
+              </p>
+            </div>
+          )}
+          {section === "Display" && (
+            <label className="settings-toggle">
               <input
-                type="radio"
-                name="voice-provider"
-                value="live"
-                checked={value === "live"}
-                onChange={() => onChange("live")}
+                type="checkbox"
+                checked={displayCosts}
+                onChange={(event) => onDisplayCostsChange(event.target.checked)}
               />
               <span>
-                <strong>GPT-Live-1.1 conversation</strong>
+                Display costs
                 <small>
-                  Have a live, two-way voice conversation. The assistant listens
-                  and speaks back. Uses your OpenAI key.
+                  Show estimated cumulative API costs in USD. Resets with each
+                  new connection or New chat. Stopping voice keeps the final
+                  total visible. Applies immediately.
                 </small>
               </span>
-            </label>
-          </fieldset>
-          {value === "live" && (
-            <label className="mt-4 block text-sm">
-              Inactivity timeout (seconds)
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={voiceTimeout}
-                className="mt-2 block w-24 rounded border p-2"
-                onChange={(event) => {
-                  const seconds = event.target.valueAsNumber
-                  if (Number.isFinite(seconds) && seconds >= 0)
-                    onVoiceTimeoutChange(seconds)
-                }}
-              />
-              <small className="mt-1 block text-muted-foreground">
-                End voice after this long without new spoken or generated
-                transcript text. Set 0 to disable. Click voice to reconnect.
-              </small>
             </label>
           )}
-          <label className="mt-4 flex items-start gap-3 text-sm">
-            <input
-              type="checkbox"
-              checked={displayCosts}
-              onChange={(event) => onDisplayCostsChange(event.target.checked)}
-              className="mt-1"
-            />
-            <span>
-              Display costs
-              <small className="mt-1 block text-muted-foreground">
-                Estimated cumulative API cost in USD. Resets with each new
-                connection or New chat. Stopping voice closes the connection and
-                keeps the final total visible.
-              </small>
-            </span>
-          </label>
-          <p className="mt-4 text-xs text-muted-foreground">
-            Changing service ends the current recording or voice session. OpenAI
-            modes send your microphone recording to OpenAI.
-          </p>
         </div>
         <div className="voice-settings-footer flex justify-end">
           <Button onClick={() => dialog.current?.close()}>Done</Button>
