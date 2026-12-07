@@ -43,3 +43,29 @@ test("assistant-only history cannot become a fresh request", () => {
     ""
   )
 })
+
+test("a pending request keeps its full sentence across a premature acknowledgement", () => {
+  const result = buildVoiceAgentContext(
+    [
+      {
+        session: "s",
+        speaker: "user",
+        delta: "Navigate to the customer",
+        start: 0,
+        end: 100,
+      },
+      {
+        session: "s",
+        speaker: "assistant",
+        delta: "Okay",
+        start: 110,
+        end: 200,
+      },
+      { session: "s", speaker: "user", delta: "page", start: 210, end: 300 },
+    ],
+    [],
+    [],
+    0
+  )
+  assert.equal(result.currentRequest, "Navigate to the customer page")
+})

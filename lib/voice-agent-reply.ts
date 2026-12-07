@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { customerFormActionSchema } from "./customer-form"
 
 const common = {
   costUsd: z.number().nonnegative().optional(),
@@ -9,6 +10,7 @@ const replySchema = z.union([
     .object({
       ...common,
       text: z.string(),
+      customerForm: customerFormActionSchema.nullable().optional(),
       navigation: z
         .object({ destination: z.string().min(1) })
         .strict()
@@ -27,9 +29,12 @@ const replySchema = z.union([
 
 export function parseVoiceAgentReply(value: unknown) {
   const reply = replySchema.parse(value)
+  if ("navigation" in reply && reply.navigation && reply.customerForm)
+    throw new Error("Cannot navigate and update a form in the same reply.")
   return {
     text: reply.text || "",
     costUsd: reply.costUsd,
+    customerForm: "customerForm" in reply ? reply.customerForm : undefined,
     destination:
       "navigation" in reply ? reply.navigation?.destination : reply.destination,
   }

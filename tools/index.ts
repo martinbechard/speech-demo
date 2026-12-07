@@ -1,3 +1,7 @@
+import type {
+  CustomerFormAction,
+  CustomerFormResult,
+} from "@/lib/customer-form"
 import { type InferUITools, type UIMessage } from "ai"
 
 import { readPageTool } from "./read_page"
@@ -37,8 +41,12 @@ export type ChatUIMessage = UIMessage<
     reasoningDurations?: Record<number, number>
     costEvents?: Record<string, { connection: string; usd: number }>
   },
-  { voiceEnded: { reason: "stopped" | "inactivity" } },
+  {
+    voiceEnded: { reason: "stopped" | "inactivity" }
+    customerAction: { message: string }
+  },
   InferUITools<typeof baseTools> & {
+    customer_form: { input: CustomerFormAction; output: CustomerFormResult }
     web_search: {
       input: { query?: string }
       output: unknown

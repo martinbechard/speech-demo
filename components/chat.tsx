@@ -4,6 +4,7 @@
 // Responsibility: Manage text and voice conversation state across workspace pages.
 // Design: public/design.html#api-routing
 import * as React from "react"
+import { runCustomerFormAction } from "@/lib/customer-form"
 import { useApiBase } from "@/lib/api-context"
 import { useChat } from "@ai-sdk/react"
 import {
@@ -121,6 +122,26 @@ export function Chat({
         ?.parts.some((part) => part.type === "tool-navigate") &&
       lastAssistantMessageIsCompleteWithToolCalls(options),
     onToolCall: ({ toolCall }) => {
+      if (!toolCall.dynamic && toolCall.toolName === "customer_form") {
+        try {
+          void addToolOutput({
+            tool: "customer_form",
+            toolCallId: toolCall.toolCallId,
+            output: runCustomerFormAction(toolCall.input),
+          })
+        } catch (error) {
+          void addToolOutput({
+            tool: "customer_form",
+            toolCallId: toolCall.toolCallId,
+            state: "output-error",
+            errorText:
+              error instanceof Error
+                ? error.message
+                : "Customer form action failed.",
+          })
+        }
+        return
+      }
       if (toolCall.dynamic || toolCall.toolName !== "navigate") return
       try {
         if (!navigation)
@@ -425,6 +446,7 @@ export function Chat({
                       onRunningChange={setVoiceRunning}
                       onFragment={onVoiceFragment}
                       onEnded={onVoiceEnded}
+                      onActionResult={onVoiceEnded}
                       navigation={navigation}
                       model={resolvedModel}
                       historyMessages={timeline.map((message) => ({

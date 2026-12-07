@@ -67,7 +67,7 @@ This uses the AI SDK protocol, not AG-UI. Conversations and the selected model a
 
 ## Tools
 
-The configured tools are `get_current_page_path` (current path and query string only), `read_page` (current page snapshot), `navigate` (host-approved destinations), `ask_user` (interactive clarification), and `web_search` (OpenAI search). Text chat uses all five. Live voice uses the same registry without `ask_user`; it asks clarifying questions in speech. Search is registered for `openai/` model IDs, which includes all configured models.
+The configured tools are `get_current_page_path` (current path and query string only), `read_page` (current page snapshot), `navigate` (host-approved destinations), `ask_user` (interactive clarification), and `web_search` (OpenAI search). Python text chat also exposes `customer_form` when the Customers form is mounted. Python live voice uses lookup tools plus final navigation/form actions; it asks clarifying questions in speech. The deferred Node implementation retains its original tool registry. Search is registered for `openai/` model IDs, which includes all configured models.
 
 See [Tools in the design guide](public/design.html#tools) for inputs, execution ownership, source locations, and instructions for adding server, browser, and interactive tools. The guide covers registration, result rendering, voice support, and verification, with a minimal server-tool example.
 
@@ -78,6 +78,7 @@ See [Tools in the design guide](public/design.html#tools) for inputs, execution 
 | `get_current_page_path` | Server returns `{ path }` from the current request snapshot, including query parameters. | Capture page context and render the tool result; no page text is returned by this tool. |
 | `read_page` | Server returns the request's title, path, visible text, and capture time. | Capture the permitted page region and render the result. |
 | `navigate` | Browser action; no server `execute`. | Validate the host destination, queue navigation, and invoke the host callback after the reply/playback wait. |
+| `customer_form` | Python text chat requests a browser form action; only available on Customers. | Fill Name, Company, City and Email, optionally submit through the same validation as Add customer, and return the actual result via `addToolOutput`. |
 | `ask_user` | User interaction; no server `execute`. | Show a questionnaire with three choices per question plus free text, then return question/answer pairs. Text chat only. |
 | `web_search` | OpenAI provider tool. | Render search activity and sources; never execute the search again in the browser. |
 
@@ -188,6 +189,19 @@ Python is currently the primary backend. Deferred Node work is tracked in [Pytho
 
 `POST /api/speech/agent` returns one complete JSON reply with `text`, `navigation` (either `null` or `{ "destination": "customer" }`), `costUsd`, and the names of any lookup tools used. Python requests a strict Responses API JSON schema whose destination enum comes from the host allowlist, then validates the final reply again. Voice navigation is no longer a tool; typed chat retains its existing tool protocol. Page-reading and web-search tools still run before the final voice reply. Malformed, incomplete, refused, or unfinished tool responses never expose a navigation action.
 
-The browser consumes the complete HTTP response, validates the action and same-origin destination, and queues it until the existing quiet interval finishes. New user transcript content invalidates older results and cancels queued navigation. Navigation acknowledgements remain silent backend context, avoiding an extra spoken confirmation. This change does not supply a reliable speech-end event or replace Live delegation/turn detection.
+The browser consumes the complete HTTP response, validates the action and same-origin destination, and queues it until the existing quiet interval finishes. Late user transcript content holds pending navigation and automatically reconciles the same delegated request with the full updated sentence. A 350 ms caption settling interval coalesces updates; only a current result can pass the existing 1.8-second quiet gate. Corrections and cancellation therefore take effect without requiring another Live delegation. Completed form submissions and completed navigation are not replayed. Navigation acknowledgements remain silent backend context, avoiding an extra spoken confirmation. This change does not supply a reliable speech-end event or replace Live delegation/turn detection.
 
 Node remains deferred and returns the legacy `destination` shape. The shared frontend supports that legacy shape without treating an invalid new `navigation` object as a legacy response.
+
+### Customers form
+
+Open `/customer.html` (now labelled **Customers**). Choose **Add customer** to open the form dialog. The form supports manual entry and Python chatbot control in text and live voice; assistant form actions open it automatically, and a successful save closes it. Closing without saving keeps the draft for this page session. The dialog is non-modal so the assistant remains usable. Select a row using its radio button, then choose **Delete** to remove that customer. Deletions, including seeded samples, persist in this browser. Name and a valid email are required; company and city are optional. New customers are stored in this browser under `fieldwork:customers:v1`, alongside five seeded sample rows. No customer database or server file is used. Clearing browser storage removes added demo rows and restores deleted samples. Use fictional details.
+
+Examples:
+- “Fill the form with Jamie Lane, Sample Labs, Ottawa, jamie.lane@example.com. Do not save yet.”
+- “Change the city to Toronto.”
+- “Add this customer.”
+
+The assistant receives only this explicitly registered form's four current field values in `pageContext.customerForm`. Other page inputs remain excluded. Text uses `customer_form` with `{fields: {name, company, city, email}, submit}`; nullable field values preserve the existing value, and empty strings clear it. Voice returns the same action in the final `customerForm` field, with `navigation: null`. The browser uses the visible form controller, validates required fields/email, rejects duplicate emails, saves, updates the table, and reports `filled`, `added`, `invalid`, or `unavailable`. It reports success only after browser storage succeeds. Form actions cannot run after leaving Customers or be combined with navigation in one voice reply. Interrupted tool calls are not replayed on reload.
+
+Verification: `tests/customer-form.test.ts`, `python_service/tests/test_customer_form.py`, and opt-in real-model checks with `RUN_LIVE_CUSTOMER_TESTS=1 node --import tsx --test tests/customer-form-live.test.ts`. Node service form support is deferred in `python_service/NODE_FOLLOWUPS.md`.

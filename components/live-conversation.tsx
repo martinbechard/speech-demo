@@ -1,7 +1,6 @@
-import {
-  parseVoiceAgentReply,
-  createVoiceRequestVersion,
-} from "@/lib/voice-agent-reply"
+import { runCustomerFormAction } from "@/lib/customer-form"
+import { parseVoiceAgentReply } from "@/lib/voice-agent-reply"
+import { createPendingVoiceRequest } from "@/lib/voice-pending-request"
 import { createVoiceDelegations } from "@/lib/voice-delegation"
 import {
   createVoiceSessionStatus,
@@ -32,7 +31,7 @@ import {
 import { buildLiveContext, readPageContext } from "@/lib/page-context"
 import { buildVoiceAgentContext } from "@/lib/voice-agent-context"
 import { resolveDestination, type NavigationOptions } from "@/lib/chat-session"
-import type { VoiceFragment } from "@/lib/live-transcript"
+import { groupVoiceTranscript, type VoiceFragment } from "@/lib/live-transcript"
 
 /** Preserve transcripts while owning voice connection and delegated-request cleanup. */
 export function LiveConversation({
@@ -42,6 +41,7 @@ export function LiveConversation({
   onRunningChange,
   onFragment,
   onEnded,
+  onActionResult,
   navigation,
   model,
   history,
@@ -57,6 +57,7 @@ export function LiveConversation({
   history: string
   onFragment: (fragment: VoiceFragment) => void
   onEnded: (message: ChatUIMessage) => void
+  onActionResult: (message: ChatUIMessage) => void
 }) {
   const costs = useCosts()
   const apiBase = useApiBase()
@@ -95,6 +96,7 @@ export function LiveConversation({
   const reconnectChecked = useRef(false)
   const pendingHandoff = useRef<{
     gate: ReturnType<typeof createVoiceHandoff>
+    current: () => boolean
     navigate: () => Promise<void>
   } | null>(null)
   const rememberActive = useCallback(
@@ -129,7 +131,9 @@ export function LiveConversation({
       if (
         pending.gate.ready(
           performance.now(),
-          playing === false && backendRequests.current === 0
+          playing === false &&
+            backendRequests.current === 0 &&
+            pending.current()
         )
       ) {
         pendingHandoff.current = null
@@ -228,22 +232,27 @@ export function LiveConversation({
     endReason.current = "stopped"
     let costConnection = ""
     const fragments: VoiceFragment[] = []
-    const seen = new Set<string>()
     const outcomes: string[] = []
+    const requestStarts = new Map<string, number>()
     const taskController = new AbortController()
     backend.current = taskController
-    const versions = createVoiceRequestVersion()
-    const delegate = async (id: string) => {
-      if (seen.has(id) || taskController.signal.aborted) return
-      seen.add(id)
+    const delegate = async (id: string, current: () => boolean) => {
+      if (taskController.signal.aborted) return false
       backendRequests.current++
-      const taskRevision = versions.advance()
+      const attemptId = crypto.randomUUID()
       const context = latest.current
       try {
+        if (!requestStarts.has(id)) {
+          const turn = groupVoiceTranscript(fragments).findLast(
+            (part) => part.role === "user"
+          )
+          if (turn) requestStarts.set(id, turn.start)
+        }
         const requestContext = buildVoiceAgentContext(
           fragments,
           context.historyMessages,
-          outcomes
+          outcomes,
+          requestStarts.get(id)
         )
         if (!requestContext.currentRequest.trim())
           throw new Error(
@@ -271,11 +280,25 @@ export function LiveConversation({
         if (!response.ok)
           throw new Error(payload.error || "Backend request failed.")
         const result = parseVoiceAgentReply(payload)
-        if (taskController.signal.aborted || !versions.current(taskRevision))
-          return
         if (typeof result.costUsd === "number")
-          costs.record(costConnection, id, "Voice backend", result.costUsd)
+          costs.record(costConnection, attemptId, "Voice backend", result.costUsd)
+        if (taskController.signal.aborted || !current()) return false
+        pendingHandoff.current = null
         let spoken = result.text || "The backend completed the request."
+        if (result.customerForm) {
+          const outcome = runCustomerFormAction(result.customerForm)
+          onActionResult({
+            id: `customer-action-${session}-${id}`,
+            role: "assistant",
+            parts: [
+              {
+                type: "data-customerAction",
+                data: { message: outcome.message },
+              },
+            ],
+          })
+          spoken = `${outcome.message} ${result.text}`.trim()
+        }
         if (result.destination) {
           if (!context.navigation)
             throw new Error("Workspace navigation is unavailable.")
@@ -287,7 +310,9 @@ export function LiveConversation({
           const host = context.navigation
           pendingHandoff.current = {
             gate: createVoiceHandoff(performance.now()),
+            current,
             navigate: async () => {
+              requests.complete()
               try {
                 await host.onNavigate(url)
               } catch (cause) {
@@ -315,11 +340,12 @@ export function LiveConversation({
             content: chunk,
           })
         }
+        return Boolean(result.destination)
       } catch (cause) {
-        if (taskController.signal.aborted || !versions.current(taskRevision))
-          return
+        if (taskController.signal.aborted || !current()) return false
         const message =
           cause instanceof Error ? cause.message : "Voice backend failed."
+        pendingHandoff.current = null
         setError(message)
         connection.current?.send({
           type: "session.commentary.append",
@@ -327,13 +353,16 @@ export function LiveConversation({
           delegation_id: id,
           content: message.slice(0, 300),
         })
+        return false
       } finally {
         backendRequests.current--
       }
     }
-    const delegations = createVoiceDelegations((id) => {
-      void delegate(id)
+    const requests = createPendingVoiceRequest(delegate)
+    taskController.signal.addEventListener("abort", requests.cancel, {
+      once: true,
     })
+    const delegations = createVoiceDelegations(requests.request)
     setPlaybackBlocked(false)
     setState("connecting")
     suppliedPage.current = location.pathname + location.search
@@ -406,8 +435,8 @@ export function LiveConversation({
             end: event.end_ms,
           }
           if (speaker === "user" && event.delta.trim()) {
-            versions.advance()
-            pendingHandoff.current = null
+            requests.transcriptChanged()
+            pendingHandoff.current?.gate.activity(performance.now())
           }
           if (event.delta.trim()) {
             inactivity.current?.touch()

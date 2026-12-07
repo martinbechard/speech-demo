@@ -5,13 +5,21 @@ import { groupVoiceTranscript, type VoiceFragment } from "./live-transcript"
 export function buildVoiceAgentContext(
   fragments: VoiceFragment[],
   messages: { id?: string; role: string; text: string }[],
-  outcomes: string[]
+  outcomes: string[],
+  currentRequestStart?: number
 ) {
   const turns = groupVoiceTranscript(fragments)
   const liveIds = new Set(turns.map((turn) => turn.id))
   return {
-    currentRequest:
-      turns.findLast((turn) => turn.role === "user")?.text.slice(-6000) || "",
+    currentRequest: (currentRequestStart === undefined
+      ? turns.findLast((turn) => turn.role === "user")?.text || ""
+      : turns
+          .filter(
+            (turn) => turn.role === "user" && turn.start >= currentRequestStart
+          )
+          .map((turn) => turn.text)
+          .join(" ")
+    ).slice(-6000),
     transcript: turns
       .map((turn) => `${turn.role}: ${turn.text}`)
       .join("\n")

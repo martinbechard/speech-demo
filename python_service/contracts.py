@@ -2,13 +2,14 @@
 import math
 from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
+from .customer_actions import CustomerFormAction, CustomerFormSnapshot
 
 MODELS = ['openai/gpt-6-luna', 'openai/gpt-6.2-sol', 'openai/gpt-6-astra']
 TOOL_STATES = {
     'input-streaming', 'input-available', 'output-available', 'output-error',
     'output-denied', 'approval-requested', 'approval-responded',
 }
-STATIC_TOOLS = {'navigate', 'ask_user', 'read_page', 'get_current_page_path', 'web_search'}
+STATIC_TOOLS = {'customer_form', 'navigate', 'ask_user', 'read_page', 'get_current_page_path', 'web_search'}
 
 
 def _string(part: dict[str, Any], field: str, optional: bool = False) -> bool:
@@ -47,6 +48,11 @@ def _questions(value: Any) -> bool:
 def _validated_tool_input(name: str, value: Any) -> tuple[bool, Any]:
     if not isinstance(value, dict):
         return False, None
+    if name == 'customer_form':
+        try:
+            return True, CustomerFormAction.model_validate(value).model_dump()
+        except ValueError:
+            return False, None
     if name == 'navigate':
         valid = isinstance(value.get('destination'), str)
         return valid, {'destination': value['destination']} if valid else None
@@ -109,6 +115,8 @@ def _valid_web_search_output(value: Any) -> bool:
 
 
 def _valid_tool_output(name: str, value: Any) -> bool:
+    if name == 'customer_form':
+        return isinstance(value, dict) and value.get('status') in ('filled', 'added', 'invalid', 'unavailable') and isinstance(value.get('message'), str)
     if name == 'navigate':
         return (isinstance(value, dict) and isinstance(value.get('url'), str)
                 and value.get('status') == 'requested')
@@ -255,6 +263,7 @@ class PageIdentity(BaseModel):
 
 
 class Page(PageIdentity):
+    customerForm: CustomerFormSnapshot | None = None
     text: str = Field(max_length=16000)
     capturedAt: str = Field(max_length=40)
 

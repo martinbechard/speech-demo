@@ -11,7 +11,7 @@ export const HYBRID_DESTINATIONS: NavigationDestination[] = [
   { id: "projects", label: "Projects", url: "/index.xhtml?view=projects" },
   {
     id: "customer",
-    label: "Customer",
+    label: "Customers",
     url: "/customer.html",
   },
   { id: "team", label: "Team", url: "/index.xhtml?view=team" },

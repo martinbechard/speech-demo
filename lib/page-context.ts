@@ -1,3 +1,4 @@
+import { customerFieldsSchema, readCustomerForm } from "./customer-form"
 import { z } from "zod"
 
 export const pageContextSchema = z.object({
@@ -5,6 +6,7 @@ export const pageContextSchema = z.object({
   path: z.string().max(2048),
   text: z.string().max(16000),
   capturedAt: z.string().max(40),
+  customerForm: z.object({ fields: customerFieldsSchema }).optional(),
 })
 export type PageContext = z.infer<typeof pageContextSchema>
 
@@ -55,6 +57,7 @@ export function readPageContext(): PageContext {
     path: (location.pathname + location.search).slice(0, 2048),
     text: pieces.join("\n").slice(0, 16000),
     capturedAt: new Date().toISOString(),
+    ...(readCustomerForm() ? { customerForm: readCustomerForm() } : {}),
   }
 }
 

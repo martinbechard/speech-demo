@@ -27,6 +27,7 @@ type StepPart = Extract<
       | "tool-navigate"
       | "tool-read_page"
       | "tool-get_current_page_path"
+      | "tool-customer_form"
   }
 >
 
@@ -39,6 +40,21 @@ export function ChatMessage({
   isStreaming?: boolean
   onRetry?: () => void
 }) {
+  const customerAction = message.parts.find(
+    (part) => part.type === "data-customerAction"
+  )
+  if (customerAction)
+    return (
+      <Message>
+        <MessageContent>
+          <Trace role="status">
+            <TraceLine>
+              <TraceTitle>{customerAction.data.message}</TraceTitle>
+            </TraceLine>
+          </Trace>
+        </MessageContent>
+      </Message>
+    )
   const voiceEnded = message.parts.find(
     (part) => part.type === "data-voiceEnded"
   )
@@ -108,15 +124,18 @@ export function ChatMessage({
                         }
                       />
                     )
+                  case "tool-customer_form":
                   case "tool-get_current_page_path":
                   case "tool-read_page":
                     return (
                       <ToolDetails
                         key={part.toolCallId}
                         title={
-                          part.type === "tool-get_current_page_path"
-                            ? "Get current page path"
-                            : "Read current page"
+                          part.type === "tool-customer_form"
+                            ? "Customers form"
+                            : part.type === "tool-get_current_page_path"
+                              ? "Get current page path"
+                              : "Read current page"
                         }
                         input={part.input}
                         output={
@@ -222,6 +241,7 @@ function isStepPart(part: ChatMessagePart): part is StepPart {
     part.type === "reasoning" ||
     part.type === "tool-navigate" ||
     part.type === "tool-read_page" ||
+    part.type === "tool-customer_form" ||
     part.type === "tool-get_current_page_path" ||
     part.type === "tool-web_search"
   )
