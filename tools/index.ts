@@ -1,6 +1,7 @@
-import { type InferUITools, type UIDataTypes, type UIMessage } from "ai"
+import { type InferUITools, type UIMessage } from "ai"
 
 import { readPageTool } from "./read_page"
+import { currentPagePathTool } from "./get_current_page_path"
 import type { PageContext } from "@/lib/page-context"
 import { navigationTool } from "./navigate"
 import type { NavigationDestination } from "@/lib/chat-session"
@@ -12,6 +13,7 @@ const baseTools = {
   ask_user: askUser,
   navigate: navigationTool(),
   read_page: readPageTool(),
+  get_current_page_path: currentPagePathTool(),
 }
 
 export function getTools(
@@ -23,6 +25,7 @@ export function getTools(
     ...baseTools,
     navigate: navigationTool(destinations),
     read_page: readPageTool(pageContext),
+    get_current_page_path: currentPagePathTool(pageContext),
   }
   const webSearch = getWebSearch(modelId)
   return webSearch ? { ...tools, web_search: webSearch } : tools
@@ -34,7 +37,7 @@ export type ChatUIMessage = UIMessage<
     reasoningDurations?: Record<number, number>
     costEvents?: Record<string, { connection: string; usd: number }>
   },
-  UIDataTypes,
+  { voiceEnded: { reason: "stopped" | "inactivity" } },
   InferUITools<typeof baseTools> & {
     web_search: {
       input: { query?: string }

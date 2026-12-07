@@ -6,9 +6,9 @@ import {
   setVoiceActive,
 } from "../lib/voice-handoff"
 
-test("navigation waits for a response and a quiet interval after its final activity", () => {
+test("navigation waits for a quiet interval after its final activity", () => {
   const gate = createVoiceHandoff(0)
-  assert.equal(gate.ready(30000), false)
+  assert.equal(gate.ready(1799), false)
   gate.activity(31000)
   assert.equal(gate.ready(32799), false)
   gate.activity(32500) // More audio or captions postpone the handoff.
@@ -30,4 +30,17 @@ test("active voice reconnects once in the same widget session; manual stop clear
   setVoiceActive(storage, "hybrid", true)
   setVoiceActive(storage, "hybrid", false)
   assert.equal(consumeVoiceActive(storage, "hybrid"), false)
+})
+
+test("navigation proceeds after quiet even when acknowledgement finished before queueing", () => {
+  const gate = createVoiceHandoff(1000)
+  assert.equal(gate.ready(2799), false)
+  assert.equal(gate.ready(2800), true)
+})
+
+test("speech, blocked playback, and backend work restart the quiet interval", () => {
+  const gate = createVoiceHandoff(0)
+  assert.equal(gate.ready(3000, false), false)
+  assert.equal(gate.ready(4799, true), false)
+  assert.equal(gate.ready(4800, true), true)
 })

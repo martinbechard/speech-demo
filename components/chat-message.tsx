@@ -14,7 +14,8 @@ import { WebSearchPart } from "@/components/parts/web-search-part"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Message, MessageContent } from "@/components/ui/message"
 import { ToolDetails } from "@/components/parts/tool-details"
-import { Trace } from "@/components/ui/trace"
+import { Trace, TraceLine, TraceTitle, TraceIcon } from "@/components/ui/trace"
+import { MicOff } from "lucide-react"
 
 type StepPart = Extract<
   ChatMessagePart,
@@ -25,6 +26,7 @@ type StepPart = Extract<
       | "tool-web_search"
       | "tool-navigate"
       | "tool-read_page"
+      | "tool-get_current_page_path"
   }
 >
 
@@ -37,6 +39,29 @@ export function ChatMessage({
   isStreaming?: boolean
   onRetry?: () => void
 }) {
+  const voiceEnded = message.parts.find(
+    (part) => part.type === "data-voiceEnded"
+  )
+  if (voiceEnded) {
+    return (
+      <Message>
+        <MessageContent>
+          <Trace role="status">
+            <TraceLine>
+              <TraceIcon>
+                <MicOff />
+              </TraceIcon>
+              <TraceTitle>
+                {voiceEnded.data.reason === "inactivity"
+                  ? "Voice streaming ended due to inactivity."
+                  : "Voice streaming ended."}
+              </TraceTitle>
+            </TraceLine>
+          </Trace>
+        </MessageContent>
+      </Message>
+    )
+  }
   if (message.role === "user") {
     return (
       <Message align="end">
@@ -83,11 +108,16 @@ export function ChatMessage({
                         }
                       />
                     )
+                  case "tool-get_current_page_path":
                   case "tool-read_page":
                     return (
                       <ToolDetails
                         key={part.toolCallId}
-                        title="Read current page"
+                        title={
+                          part.type === "tool-get_current_page_path"
+                            ? "Get current page path"
+                            : "Read current page"
+                        }
                         input={part.input}
                         output={
                           part.state === "output-available"
@@ -192,6 +222,7 @@ function isStepPart(part: ChatMessagePart): part is StepPart {
     part.type === "reasoning" ||
     part.type === "tool-navigate" ||
     part.type === "tool-read_page" ||
+    part.type === "tool-get_current_page_path" ||
     part.type === "tool-web_search"
   )
 }

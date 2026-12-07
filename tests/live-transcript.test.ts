@@ -52,3 +52,16 @@ test("pauses and new sessions create separate transcript bubbles", () => {
   assert.equal(turns.length, 3)
   assert.equal(new Set(turns.map(({ id }) => id)).size, 3)
 })
+
+test("overlapping backchannels do not split either speaker's sentence", () => {
+  const turns = groupVoiceTranscript([
+    part("user", "Navigue à la page", 0, 1100),
+    part("assistant", "D’accord", 1000, 1400),
+    part("user", " principale", 1200, 1500),
+    part("assistant", ", j’y vais.", 1500, 1800),
+  ])
+  assert.deepEqual(
+    turns.map(({ text }) => text),
+    ["Navigue à la page principale", "D’accord, j’y vais."]
+  )
+})

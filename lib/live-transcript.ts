@@ -14,6 +14,7 @@ export function groupVoiceTranscript(fragments: VoiceFragment[]) {
     id: string
     role: "user" | "assistant"
     text: string
+    start: number
     end: number
     session: string
   }[] = []
@@ -22,11 +23,25 @@ export function groupVoiceTranscript(fragments: VoiceFragment[]) {
       .filter((part) => part.session === session)
       .sort((a, b) => a.start - b.start)
     for (const part of ordered) {
-      const previous = turns.at(-1)
+      const previous = turns.findLast(
+        (turn) => turn.session === session && turn.role === part.speaker
+      )
+      // A completed reply between fragments marks a new exchange. Overlapping
+      // backchannels must not split the sentence that was still being spoken.
+      const interveningReply =
+        previous &&
+        turns.some(
+          (turn) =>
+            turn.session === session &&
+            turn.role !== part.speaker &&
+            turn.start >= previous.end &&
+            turn.end <= part.start
+        )
       if (
         previous &&
         previous.session === session &&
         previous.role === part.speaker &&
+        !interveningReply &&
         part.start - previous.end < 1500
       ) {
         previous.text += part.delta
@@ -36,6 +51,7 @@ export function groupVoiceTranscript(fragments: VoiceFragment[]) {
           id: `voice-${session}-${part.speaker}-${part.start}`,
           role: part.speaker,
           text: part.delta,
+          start: part.start,
           end: part.end,
           session,
         })

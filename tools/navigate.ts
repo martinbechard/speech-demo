@@ -15,7 +15,7 @@ export function navigationTool(
   destinations: z.infer<typeof destinationsSchema> = []
 ) {
   return tool({
-    description: `Navigate to a page only when the user asks to open or visit it. Use a destination ID from this host-provided list: ${JSON.stringify(destinations.map(({ id, label }) => ({ id, label })))}. If the list is empty, navigation is unavailable.`,
+    description: `Call this tool when the current user request asks to go to, open, visit, or switch to a workspace page. Acknowledging the request does not navigate. Do not call it for historical requests. Use a destination ID from this host-provided list: ${JSON.stringify(destinations.map(({ id, label }) => ({ id, label })))}. If the list is empty, navigation is unavailable.`,
     inputSchema: z.object({
       destination: z
         .string()

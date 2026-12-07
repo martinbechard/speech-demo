@@ -5,10 +5,10 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "dev": "tsx watch server/index.ts",
+    "dev": "node scripts/start.mjs --dev",
     "build": "tsc --noEmit && vite build",
     "build:primefaces": "tsc --noEmit && vite build --config vite.widget.config.ts",
-    "start": "tsx server/index.ts --production",
+    "start": "node scripts/start.mjs",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit"

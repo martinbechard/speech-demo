@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fieldwork · Hybrid application design</title><style>
 :root{font-family:Segoe UI,Arial,sans-serif;color:#243e40;background:#f5f8f7;line-height:1.65}*{box-sizing:border-box}body{margin:0}header{background:#163d40;color:#fff;padding:52px max(30px,calc((100vw - 1100px)/2))}header p{color:#c8dcd6}h1{font-size:38px;line-height:1.2;margin:12px 0}h2{font-size:28px;line-height:1.3}nav{max-width:1100px;margin:24px auto;padding:20px 28px;background:#e5eeea;border-radius:12px}nav a{display:inline-block;margin:6px 22px 6px 0;color:#235c59}main{max-width:1100px;margin:auto;padding:0 24px 50px}section{scroll-margin-top:20px;background:white;padding:32px;margin:26px 0;border:1px solid #dde6e2;border-radius:16px}table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;vertical-align:top;padding:13px;border-bottom:1px solid #dce5e1}th{background:#edf4f1}code{overflow-wrap:anywhere;font-size:.9em}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf4f1;padding:18px;border-radius:8px;font-size:14px}figure{margin:24px 0;overflow:auto;border:1px solid #dbe7e1;padding:16px;border-radius:12px}svg{width:100%;min-width:600px;display:block}svg text{font-family:Segoe UI,Arial,sans-serif;font-size:19px;fill:#243e40}svg .small{font-size:16px}a{color:#235c59}a:focus-visible,summary:focus-visible{outline:3px solid #9ab6a5;outline-offset:4px}figcaption{color:#5b716c;font-size:14px;margin-top:12px}.classes{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.classes>div{border:1px solid #82aaa1;border-radius:8px;overflow:hidden}.classes strong{display:block;padding:12px;background:#dceee6}.classes pre{margin:0;border-radius:0}.relations{background:#f1f6f3;padding:14px;font-size:15px}footer{text-align:center;padding:20px;color:#5b716c}@media(max-width:650px){section{padding:18px}.classes{grid-template-columns:1fr}h1{font-size:30px}td,th{padding:8px;font-size:13px}}@media print{body{background:white}header{padding:20px;color:#163d40;background:white}header p{color:#456}nav{display:none}main{max-width:none;padding:0}section{border:0;padding:12px;break-before:page}figure{break-inside:avoid}svg{min-width:0}}
 .embedding{display:grid;grid-template-columns:3fr 2fr;gap:18px}.embedding div{border:1px solid #82aaa1;border-radius:8px;padding:18px;background:#edf5f2}.embedding div div{margin:18px 0;background:white}.source{font-size:13px;color:#526963;border-top:1px solid #dde6e2;padding-top:14px}h3{font-size:21px;margin-top:30px}details{padding:16px;background:#f5f8f7;border-radius:10px}summary{cursor:pointer;font-weight:600}@media(max-width:650px){.embedding{grid-template-columns:1fr}} </style></head><body><header><small>FIELDWORK / ENGINEERING DESIGN</small><h1>Fieldwork hybrid application design</h1>
-<p>A developer’s guide to embedding React chat in a Quarkus application with PrimeFaces and React pages.</p></header><nav aria-label="Contents"><a href="#introduction">Introduction</a><a href="#processes">How the application fits together</a><a href="#embed">Load React in a PrimeFaces page</a><a href="#navigation">Navigate between pages</a><a href="#persistence">Preserve chat state</a><a href="#build">Build and run</a><a href="#sources">Check the integration</a><a href="#api-routing">Choose the chat API connection</a></nav><main>
+<p>A developer’s guide to embedding React chat in a Quarkus application with PrimeFaces and React pages.</p></header><nav aria-label="Contents"><a href="#introduction">Introduction</a><a href="#processes">How the application fits together</a><a href="#embed">Load React in a PrimeFaces page</a><a href="#navigation">Navigate between pages</a><a href="#persistence">Preserve chat state</a><a href="#tools">Tools</a><a href="#build">Build and run</a><a href="#sources">Check the integration</a><a href="#api-routing">Choose the chat API connection</a></nav><main>
 <section id="introduction"><h2>Introduction</h2>
 <p>Fieldwork is a sample application that demonstrates how PrimeFaces and React components and pages can work together in one application.</p>
 <p>A functional AI chatbox built with React appears as a popup over the PrimeFaces page. React pages also use the application’s layout and navigation, so users can move between PrimeFaces and React pages and continue their conversation.</p>
@@ -136,7 +136,7 @@ if (mount) {
 <p>Each page change loads a new document. The browser creates a new React chat instance, which restores saved state. The chat component itself does not remain mounted between pages.</p>
 <p><code>HYBRID_DESTINATIONS</code> lists Overview, Projects, Customer, Team, and Settings. Both chat and the page navigation use these destinations. <code>navigateHybridPage</code> accepts only registered pages on this site.</p>
 <p>When text chat requests navigation, it waits for the reply to finish and checks that conversation history was saved before changing pages. If saving fails, it stays on the page and displays an error. Ordinary links do not wait for that check.</p>
-<p>A PrimeFaces AJAX refresh only replaces its selected page region, so chat stays mounted. A full page change ends active voice connections and does not resume an unfinished AI reply. Users must restart voice on the new page.</p></section>
+<p>A PrimeFaces AJAX refresh only replaces its selected page region, so chat stays mounted. A full page change ends active voice connections and does not resume an unfinished AI reply. A tab-scoped active-voice flag reconnects voice on the new page; browser playback restrictions may require a click.</p></section>
 
 <section id="persistence"><h2>Preserve chat state</h2>
 <p>Both page types use <code>fieldwork:primefaces:chat:v1</code> as the chat storage key. Quarkus serves them from the same site, allowing the new page to read the state saved by the previous page.</p>
@@ -148,6 +148,107 @@ if (mount) {
 <tr><td>Active voice connection and unfinished reply</td><td>Remain in memory and end when the document is replaced.</td></tr></table>
 <p>Sending a message clears the draft. <strong>New chat</strong> clears the conversation and draft while keeping preferences. Saved state is local to the browser; there is no server conversation database.</p>
 <p>If browser storage is unavailable, chat can still work on the current page, but state recovery is not guaranteed. Back/Forward may restore a cached page: only the draft explicitly rereads the latest saved value in that case.</p></section>
+
+<section id="tools"><h2>Tools</h2>
+<p>A tool is a named capability that the model can request during a reply. Each tool defines its purpose and input schema. Execution belongs to the Node server, the browser, or OpenAI.</p>
+<h3>Configured tools</h3>
+<p><code>getTools()</code> builds the registry for each request. Text chat uses this registry. The live voice backend uses the same registry with <code>ask_user</code> removed.</p>
+<table><thead><tr><th>Tool</th><th>Inputs and result</th><th>Execution and availability</th></tr></thead><tbody>
+<tr><td><code>get_current_page_path</code></td><td>Accepts an empty object. Returns only <code>{ path }</code>, including the query string, or an error if no snapshot was supplied.</td><td>Server-executed from the current request snapshot. Available to text and live voice. It returns no page text.</td></tr>
+<tr><td><code>read_page</code></td><td>Accepts an empty object. Returns <code>title</code>, <code>path</code> (including query string), visible <code>text</code>, and <code>capturedAt</code>, or an error when no snapshot was supplied.</td><td>The server returns browser-captured context from the start of the request. Text and live voice can use it.</td></tr>
+<tr><td><code>navigate</code></td><td>Accepts a <code>destination</code> ID from the host list. Text chat records <code>{ url, status: "requested" }</code>.</td><td>The browser validates the destination and calls the host navigation callback. An empty destination list makes navigation unavailable. Live voice returns the requested destination from the backend for browser handling.</td></tr>
+<tr><td><code>ask_user</code></td><td>Accepts one or more questions, each with exactly three choices. Returns question/answer pairs; users can enter their own answers.</td><td>Text chat displays a questionnaire and supplies the answers as tool output. Live voice asks clarifying questions in speech instead.</td></tr>
+<tr><td><code>web_search</code></td><td>Uses OpenAI’s provider-defined search schema and results.</td><td>OpenAI executes the search. The registry includes it when the model ID starts with <code>openai/</code>, which includes all currently configured models. Available to text and live voice.</td></tr>
+</tbody></table>
+<p>Page reading includes visible text inside <code>data-assistant-page</code>. It excludes hidden content, form values, editable content, assistant UI, and <code>data-assistant-private</code> regions. It cannot inspect other tabs. A later request captures any newly loaded page.</p>
+<p>Tool registration is code-based. There is no tool settings file or automatic discovery. Both request handlers limit generation to five steps. A navigation result describes a request, not proof that a destination loaded.</p>
+<h3 id="frontend-tool-calls">How the front end handles tool calls</h3>
+<p>The browser does not execute every tool. AI SDK message parts carry text-chat calls and results; <code>useChat</code> maintains their state. The browser executes navigation and collects questionnaire answers. Page-reading tools return request snapshots on the server, and OpenAI executes web search.</p>
+<h4>Text chat</h4>
+<ol>
+<li>The browser sends the selected model, host-approved destinations, conversation, and a fresh page snapshot to <code>/api/chat</code> using <code>DefaultChatTransport</code>. The selected API route sends the request through Quarkus or directly to the agent server.</li>
+<li>The server validates messages against the tool registry and runs <code>streamText</code>. Calls and results arrive as typed parts such as <code>tool-get_current_page_path</code>, identified by <code>toolCallId</code>.</li>
+<li>For <code>read_page</code> and <code>get_current_page_path</code>, server <code>execute</code> functions return the supplied snapshot. For <code>web_search</code>, the provider executes the call. The browser renders their results; it does not execute these tools again.</li>
+<li>For <code>navigate</code>, <code>onToolCall</code> resolves the destination against the host list and same origin, rejects a second pending navigation, and queues the URL. It calls <code>addToolOutput</code> with the same call ID and <code>{ url, status: "requested" }</code>, or an <code>output-error</code> with an explanation.</li>
+<li>For <code>ask_user</code>, the pending question appears in <code>QuestionCard</code>. Submitting choices or free text sends question/answer pairs through <code>addToolOutput</code>. <code>sendAutomaticallyWhen</code> can continue the model after completed tool calls; a last assistant message containing <code>navigate</code> disables this automatic continuation.</li>
+<li>Text navigation runs only after the stream is no longer submitted or streaming and its tool result is available. The browser saves the conversation before calling the host’s <code>onNavigate</code>. Storage or callback failures appear in the chat and update the tool result to an error.</li>
+</ol>
+<figure aria-label="Text tool call handling"><pre>Browser request → Agent validates tools → Model requests a tool
+  ├─ Page snapshot / path → Server result → Streamed tool part
+  ├─ Web search → OpenAI result → Streamed tool part
+  ├─ Questionnaire → User answers → addToolOutput → Model continuation
+  └─ Navigation → Validate + queue → addToolOutput(requested)
+                                      → Stream ends → Save → Host callback</pre><figcaption>Server and provider tools return results; browser tools require explicit front-end handling.</figcaption></figure>
+<h4>Rendering and reloads</h4>
+<p><code>ChatMessage</code> filters tool parts into traces using <code>StepPart</code> and <code>isStepPart()</code>. Page tools and navigation use <code>ToolDetails</code> for inputs, available outputs, running state, and errors. Search uses <code>WebSearchPart</code> and source links; answered questionnaires use <code>AskUserPart</code>. An unanswered questionnaire stays in its input card. Adding a registry entry alone does not add a trace renderer.</p>
+<p>Session restoration removes incomplete streamed tool inputs and marks interrupted available calls as errors, except pending questionnaires. Saved navigation is never replayed. A requested navigation result is not evidence of arrival; <code>get_current_page_path</code> is available for user-requested location questions. The voice session waits for fresh user input after reconnecting and does not automatically verify or announce arrival.</p>
+<p>When a started voice session ends, the conversation displays a muted microphone-off entry: “Voice streaming ended.” Inactivity uses “Voice streaming ended due to inactivity.” Each session emits at most one entry. These <code>data-voiceEnded</code> UI parts are saved with chat history and omitted from model messages; they are not registered tools or assistant speech.</p>
+<h4>Live voice</h4>
+<ol>
+<li>A <code>session.delegation.created</code> event targeting the client makes <code>LiveConversation</code> POST the latest user utterance as <code>currentRequest</code>, the live transcript, history excluding duplicate live messages, destinations, and current page snapshot to <code>/api/speech/agent</code>. Repeated delegation IDs are ignored, and superseded backend responses are ignored.</li>
+<li>The Python voice backend uses a strict final JSON schema with <code>text</code> and nullable <code>navigation: { destination }</code>. Navigation is not a voice tool. Page and search tools may run before this final reply. Python rejects incomplete output and destinations outside the host allowlist, then returns the validated reply with cost and lookup tool names in one HTTP response. Typed chat retains its tool protocol. The deferred Node backend still returns the legacy destination field.</li>
+<li>The browser sends navigation results as silent <code>session.thinking.append</code> context; other answers use spoken <code>session.commentary.append</code>. Reconnection supplies the page once and queues early delegation until fresh user speech arrives. It records cost and appends incoming speech transcript fragments to the conversation. Backend tool traces are not rendered in the voice conversation.</li>
+<li>A returned navigation destination is validated and queued. The browser checks playback every 100 ms and waits for 1.8 seconds of quiet playback and captions, with no backend requests in flight. New speech is not required: an acknowledgement that finished before queueing cannot prevent navigation. Unknown or blocked playback and ongoing backend work postpone the quiet interval.</li>
+<li>New user transcript content invalidates an older in-flight result and cancels queued navigation. A later valid navigation result replaces the destination; stopping or cleaning up voice also cancels it. The host callback performs the page change. The conversation is saved by the chat’s persistence effects and page-hide handler. A tab-scoped active-voice flag allows a fresh connection on the destination page; browser playback restrictions may require a click.</li>
+</ol>
+<figure aria-label="Voice tool call handling"><pre>Live delegation → Browser snapshot → Agent tools → JSON result
+                                                   ├─ Commentary → Spoken reply + captions
+                                                   └─ Destination → Validate + queue
+                                                        → Quiet playback, no backend work
+                                                        → Host navigation → Fresh voice connection</pre><figcaption>Live voice uses a separate browser handoff; it does not call text chat’s addToolOutput.</figcaption></figure>
+<p>The quiet interval is a playback heuristic, not a provider response-completion event. Tests cover readiness and transport behavior; they do not establish reliability for every live microphone session.</p>
+
+<h3>Implementation locations</h3>
+<pre><code>tools/
+  index.ts                 Registry and ChatUIMessage tool types
+  get_current_page_path.ts Path-only tool with server execution
+  read_page.ts             Snapshot tool with server execution
+  navigate.ts              Browser action schema and destination list
+  ask_user.ts              Interactive question and answer schemas
+  web_search.ts            Conditional OpenAI search registration
+server/
+  chat.ts                  Text tool validation and streaming
+  live-agent.ts            Voice tool selection and destination extraction
+components/
+  chat.tsx                 Browser tool output and questionnaire handling
+  chat-message.tsx         Tool filtering, grouping, and rendering
+  live-conversation.tsx    Voice backend results and browser navigation
+  parts/tool-details.tsx   Expandable inputs, results, and errors</code></pre>
+<h3>Add a server tool</h3>
+<p>Use a server tool for work that can finish without browser interaction. The following example returns static demo data; it is not a configured tool.</p>
+<ol>
+<li>Create <code>tools/workspace_info.ts</code> with a description, validated inputs, and an <code>execute</code> function:</li>
+</ol>
+<pre><code>import { tool } from "ai"
+import { z } from "zod"
+
+export const workspaceInfo = tool({
+  description: "Return the demo workspace name.",
+  inputSchema: z.object({}),
+  outputSchema: z.object({ name: z.string() }),
+  execute: async () =&gt; ({ name: "Fieldwork" }),
+})</code></pre>
+<ol start="2">
+<li>Import <code>workspaceInfo</code> in <code>tools/index.ts</code> and add <code>workspace_info: workspaceInfo</code> to <code>baseTools</code>. This also extends the inferred chat tool types.</li>
+<li>For request-specific data, construct the tool inside <code>getTools()</code>, following <code>readPageTool(pageContext)</code>. Keep credentials and service access on the server.</li>
+<li>Update <code>StepPart</code>, <code>isStepPart()</code>, and the rendering switch in <code>components/chat-message.tsx</code>. Use <code>ToolDetails</code> to show input, output, running state, and errors. Registration alone does not make a tool visible in the trace.</li>
+<li>Review voice availability in <code>server/live-agent.ts</code>. A server tool in the shared registry is available to voice unless explicitly excluded.</li>
+<li>Verify valid input, rejected input, execution errors, and result display. Exercise text and voice separately when both support the tool.</li>
+</ol>
+<figure aria-label="Tool addition workflow"><pre>Define schema and execution → Register tool → Add result display
+                                            → Review voice support
+                                            → Verify supported modes</pre><figcaption>Registration exposes a capability to the model; rendering and voice handling complete the integration.</figcaption></figure>
+<h3>Add a browser or interactive tool</h3>
+<p>Browser tools omit server <code>execute</code>. Their schemas describe a request that the UI must complete. Follow <code>navigate</code> for host actions or <code>ask_user</code> for user input.</p>
+<ul>
+<li>Implement a handler in <code>components/chat.tsx</code>. Return success or an error through <code>addToolOutput</code>, preserving the tool call ID.</li>
+<li>For user input, render an input component and submit the answer as tool output. Check the automatic continuation condition so the model can respond after completion.</li>
+<li>For navigation, retain destination validation, saved-history checks, and the wait for the current reply to finish.</li>
+<li>For live voice, add explicit backend result extraction and browser handling, or exclude the tool from the voice registry. Currently, only <code>navigate</code> has this browser-action handoff in live voice.</li>
+</ul>
+<p>Run <code>pnpm typecheck</code>, <code>pnpm lint</code>, and <code>pnpm build</code> after implementing a tool. Run focused checks with <code>node --import tsx --test tests/current-page-path.test.ts tests/page-context.test.ts tests/chat-session.test.ts tests/voice-handoff.test.ts</code> for page-reading or navigation changes. Add behavior checks for the capability you introduce.</p>
+<p class="source">Implementation authority: the registry and handlers listed above. Model availability is defined in <code>lib/models.ts</code>; page capture is defined in <code>lib/page-context.ts</code>.</p>
+</section>
 
 <section id="build"><h2>Build and run</h2>
 <p>Use Java 21 or newer, Maven, Node 22 or newer, and pnpm 10. Run these commands from the repository root after <code>pnpm install</code>. Set <code>OPENAI_API_KEY</code> in the Node environment or root <code>.env.local</code> for AI features.</p>
@@ -207,7 +308,7 @@ if (mount) {
 <h3>Two routes to the same Node service</h3>
 <p>The default route uses the page’s origin. In the hybrid application, Quarkus receives the requests and forwards them to Node. In the standalone Node application, the same-origin route reaches Node directly, despite the setting’s <strong>Through Quarkus (same origin)</strong> label.</p>
 <p>Use <a href="http://127.0.0.1:3200/index.xhtml">the hybrid demo on port 3200</a> to exercise both choices. It needs only Quarkus on port 3200 and Node on port 3100. No separate preview server or additional proxy is required.</p>
-<p>Selecting <strong>Direct to Node</strong> sends requests to the configured Node origin. This bypasses the Quarkus API proxy; Quarkus still serves the hybrid pages and React bundle.</p>
+<p>Selecting <strong>Direct to Agent</strong> sends requests to the configured Node origin. This bypasses the Quarkus API proxy; Quarkus still serves the hybrid pages and React bundle.</p>
 <figure><svg role="img" aria-labelledby="routing-title routing-desc" viewBox="0 0 960 380"><title id="routing-title">Default Quarkus route and direct Node route</title><desc id="routing-desc">For a hybrid page, the default API route goes from the browser to Quarkus on port 3200, then to Node on port 3100. The direct route goes from the browser to the configured Node origin. The demo Node API permits any browser origin and calls OpenAI in both cases. Real-time voice media travels between the browser and OpenAI.</desc><defs><marker id="routing-arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6" fill="#477a78"/></marker></defs>
 <text x="20" y="30" font-weight="600">Default hybrid API route</text>
 <rect x="20" y="55" width="200" height="100" rx="8" fill="#edf5f2" stroke="#82aaa1"/><text x="40" y="92">Browser</text><text x="40" y="123" class="small">Hybrid page</text>
@@ -229,7 +330,7 @@ if (mount) {
 
 <h3>Compact settings and explicit connection changes</h3>
 <p><strong>Chat settings</strong> has three section buttons: <strong>Connection</strong>, <strong>Voice</strong>, and <strong>Display</strong>. Only the selected section is shown. Its content scrolls while the section controls and close actions remain visible.</p>
-<p>In <strong>Connection</strong>, select a route and, for direct access, enter the Node server URL. Click <strong>Apply connection</strong> to activate the change. Editing a field or closing the dialog does not apply it.</p>
+<p>In <strong>Connection</strong>, select a route and, for direct access, enter the Agent server URL. Click <strong>Apply connection</strong> to activate the change. Editing a field or closing the dialog does not apply it.</p>
 <p>The Node URL must be an HTTP or HTTPS origin, such as <code>http://127.0.0.1:3100</code>. Credentials, paths such as <code>/api</code>, query strings, and fragments are rejected. An HTTPS page requires an HTTPS Node origin.</p>
 <p>Changing the active API base stops the current text reply and any OpenAI recording or voice connection. Browser speech-to-text is unaffected. Existing messages and draft text stay in the chat. When real-time dictation is primed and chat is open, it prepares a new connection through the selected server.</p>
 <p>The route change does not replay an interrupted request. A failed request does not automatically switch servers or retry on the other route. Users can correct the connection setting and start another request.</p>
@@ -252,7 +353,7 @@ pnpm run typecheck</code></pre>
 <p>These checks do not establish browser reachability, microphone behavior, or successful calls to OpenAI. Verify those with the running hybrid application:</p>
 <ol>
 <li>Open chat on the Quarkus page. Send a text message with the default connection and confirm that the browser requests <code>/api/chat</code> on port 3200.</li>
-<li>Open Connection settings, select Direct to Node, and enter the Node origin. Confirm that requests keep using the previous route until Apply connection is selected.</li>
+<li>Open Connection settings, select Direct to Agent, and enter the Node origin. Confirm that requests keep using the previous route until Apply connection is selected.</li>
 <li>Apply the connection and send another message. Confirm that the browser calls Node on port 3100 and receives a streamed reply.</li>
 <li>Test Whisper, real-time dictation, and live conversation. Confirm that their API requests use the selected origin and that microphone capture stops when the connection changes.</li>
 <li>Change routes during a text reply or OpenAI voice session. Confirm that the old activity stops, messages and draft text remain, and no interrupted request is replayed. With primed dictation enabled, confirm that a new connection is prepared. Confirm separately that browser speech-to-text continues across a route change.</li>

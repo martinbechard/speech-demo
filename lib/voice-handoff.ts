@@ -1,15 +1,14 @@
-// A Live session has no response-finished event. Require observed response activity
-// followed by quiet playback and captions, rather than navigating on tool completion.
+// A Live session has no response-finished event. Wait for quiet playback and
+// captions, even when the acknowledgement finished before navigation was queued.
 export function createVoiceHandoff(now: number) {
   let lastActivity = now
-  let responded = false
   return {
     activity(now: number) {
-      responded = true
       lastActivity = now
     },
-    ready(now: number) {
-      return responded && now - lastActivity >= 1800
+    ready(now: number, quiet = true) {
+      if (!quiet) lastActivity = now
+      return quiet && now - lastActivity >= 1800
     },
   }
 }

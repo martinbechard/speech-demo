@@ -1,4 +1,14 @@
 import {
+  parseVoiceAgentReply,
+  createVoiceRequestVersion,
+} from "@/lib/voice-agent-reply"
+import { createVoiceDelegations } from "@/lib/voice-delegation"
+import {
+  createVoiceSessionStatus,
+  type VoiceEndReason,
+} from "@/lib/voice-session-status"
+import type { ChatUIMessage } from "@/tools"
+import {
   createVoiceHandoff,
   consumeVoiceActive,
   setVoiceActive,
@@ -20,7 +30,7 @@ import {
 } from "@/lib/voice-connection"
 
 import { buildLiveContext, readPageContext } from "@/lib/page-context"
-import { groupVoiceTranscript } from "@/lib/live-transcript"
+import { buildVoiceAgentContext } from "@/lib/voice-agent-context"
 import { resolveDestination, type NavigationOptions } from "@/lib/chat-session"
 import type { VoiceFragment } from "@/lib/live-transcript"
 
@@ -31,6 +41,7 @@ export function LiveConversation({
   disabled = false,
   onRunningChange,
   onFragment,
+  onEnded,
   navigation,
   model,
   history,
@@ -42,9 +53,10 @@ export function LiveConversation({
   active: boolean
   navigation?: NavigationOptions
   model: string
-  historyMessages: { role: string; text: string }[]
+  historyMessages: { id?: string; role: string; text: string }[]
   history: string
   onFragment: (fragment: VoiceFragment) => void
+  onEnded: (message: ChatUIMessage) => void
 }) {
   const costs = useCosts()
   const apiBase = useApiBase()
@@ -52,7 +64,6 @@ export function LiveConversation({
   const inactivity = useRef<ReturnType<typeof createInactivityTimer> | null>(
     null
   )
-  const [notice, setNotice] = useState("")
   const [state, setState] = useState<
     "idle" | "connecting" | "connected" | "closing"
   >("idle")
@@ -63,6 +74,7 @@ export function LiveConversation({
   const [error, setError] = useState("")
   const [playbackBlocked, setPlaybackBlocked] = useState(false)
   const backend = useRef<AbortController | null>(null)
+  const backendRequests = useRef(0)
   const latest = useRef({
     navigation,
     model,
@@ -74,6 +86,10 @@ export function LiveConversation({
   const connection = useRef<VoiceConnection | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const closing = useRef(false)
+  const sessionStatus = useRef(createVoiceSessionStatus())
+  const endReason = useRef<VoiceEndReason>("stopped")
+  const endedCallback = useRef(onEnded)
+  endedCallback.current = onEnded
   const mounted = useRef(true)
   const leaving = useRef(false)
   const reconnectChecked = useRef(false)
@@ -110,11 +126,12 @@ export function LiveConversation({
       const pending = pendingHandoff.current
       if (!pending) return
       const playing = connection.current?.playbackActive()
-      if (playing !== false) {
-        if (playing) pending.gate.activity(performance.now())
-        return
-      }
-      if (pending.gate.ready(performance.now())) {
+      if (
+        pending.gate.ready(
+          performance.now(),
+          playing === false && backendRequests.current === 0
+        )
+      ) {
         pendingHandoff.current = null
         void pending.navigate()
       }
@@ -130,30 +147,39 @@ export function LiveConversation({
     connection.current?.close()
     connection.current = null
     closing.current = false
-    if (mounted.current) setState("idle")
-  }, [rememberActive])
-  const stop = useCallback(() => {
-    if (!connection.current || closing.current) return
-    pendingHandoff.current = null
-    if (!leaving.current) rememberActive(false)
-    inactivity.current?.cancel()
-    backend.current?.abort()
-    closing.current = true
-    connection.current.mute()
-    audio.current?.pause()
-    if (mounted.current) setState("closing")
-    if (!connection.current.send({ type: "session.close" })) {
-      cleanup()
-      return
+    const statusMessage = sessionStatus.current.ended(endReason.current)
+    if (mounted.current) {
+      setState("idle")
+      if (statusMessage && !leaving.current)
+        endedCallback.current(statusMessage)
     }
-    timer.current = setTimeout(() => {
-      if (mounted.current)
-        setError(
-          "Connection closed without confirmation of final session usage."
-        )
-      cleanup()
-    }, 15000)
-  }, [cleanup, rememberActive])
+  }, [rememberActive])
+  const stop = useCallback(
+    (reason: VoiceEndReason = "stopped") => {
+      if (!connection.current || closing.current) return
+      endReason.current = reason
+      pendingHandoff.current = null
+      if (!leaving.current) rememberActive(false)
+      inactivity.current?.cancel()
+      backend.current?.abort()
+      closing.current = true
+      connection.current.mute()
+      audio.current?.pause()
+      if (mounted.current) setState("closing")
+      if (!connection.current.send({ type: "session.close" })) {
+        cleanup()
+        return
+      }
+      timer.current = setTimeout(() => {
+        if (mounted.current)
+          setError(
+            "Connection closed without confirmation of final session usage."
+          )
+        cleanup()
+      }, 15000)
+    },
+    [cleanup, rememberActive]
+  )
   // Close immediately on route changes so an old voice task cannot use the new server.
   useEffect(() => () => cleanup(), [apiBase, cleanup])
   useEffect(() => {
@@ -169,10 +195,9 @@ export function LiveConversation({
 
   useEffect(() => {
     if (state !== "connected") return
-    const watchdog = createInactivityTimer(timeoutSeconds, () => {
-      setNotice("Voice ended due to inactivity. Click voice to reconnect.")
-      stop()
-    })
+    const watchdog = createInactivityTimer(timeoutSeconds, () =>
+      stop("inactivity")
+    )
     inactivity.current = watchdog
     watchdog.touch()
     return () => {
@@ -182,9 +207,11 @@ export function LiveConversation({
   }, [state, timeoutSeconds, stop])
 
   // Host navigation changes props without unmounting the voice session.
-  const pagePath = location.pathname
+  const pagePath = location.pathname + location.search
+  const suppliedPage = useRef<string | null>(null)
   useEffect(() => {
-    if (state !== "connected") return
+    if (state !== "connected" || suppliedPage.current === pagePath) return
+    suppliedPage.current = pagePath
     const page = readPageContext()
     connection.current?.send({
       type: "session.thinking.append",
@@ -197,26 +224,28 @@ export function LiveConversation({
   function start() {
     if (!active || disabled || connection.current || !audio.current) return
     setError("")
-    setNotice("")
     const session = crypto.randomUUID()
+    endReason.current = "stopped"
     let costConnection = ""
     const fragments: VoiceFragment[] = []
     const seen = new Set<string>()
     const outcomes: string[] = []
     const taskController = new AbortController()
     backend.current = taskController
-    let revision = 0
+    const versions = createVoiceRequestVersion()
     const delegate = async (id: string) => {
       if (seen.has(id) || taskController.signal.aborted) return
       seen.add(id)
-      pendingHandoff.current = null
-      const taskRevision = ++revision
+      backendRequests.current++
+      const taskRevision = versions.advance()
       const context = latest.current
       try {
-        const transcript = groupVoiceTranscript(fragments)
-          .map((turn) => `${turn.role}: ${turn.text}`)
-          .join("\n")
-        if (!transcript.trim())
+        const requestContext = buildVoiceAgentContext(
+          fragments,
+          context.historyMessages,
+          outcomes
+        )
+        if (!requestContext.currentRequest.trim())
           throw new Error(
             "I did not receive the request transcript. Please repeat it."
           )
@@ -225,21 +254,14 @@ export function LiveConversation({
           headers: { "Content-Type": "application/json" },
           signal: taskController.signal,
           body: JSON.stringify({
-            transcript: transcript.slice(-60000),
-            history: (
-              context.historyMessages
-                .map((message) => `${message.role}: ${message.text}`)
-                .join("\n") +
-              "\nCompleted backend tasks (do not repeat):\n" +
-              outcomes.join("\n")
-            ).slice(-30000),
+            ...requestContext,
             model: context.model,
             destinations: context.navigation?.destinations ?? [],
-            page: location.pathname,
+            page: location.pathname + location.search,
             pageContext: readPageContext(),
           }),
         })
-        const result = (await response.json()) as {
+        const payload = (await response.json()) as {
           costUsd?: number
           text?: string
           destination?: string
@@ -247,8 +269,10 @@ export function LiveConversation({
           error?: string
         }
         if (!response.ok)
-          throw new Error(result.error || "Backend request failed.")
-        if (taskController.signal.aborted || taskRevision !== revision) return
+          throw new Error(payload.error || "Backend request failed.")
+        const result = parseVoiceAgentReply(payload)
+        if (taskController.signal.aborted || !versions.current(taskRevision))
+          return
         if (typeof result.costUsd === "number")
           costs.record(costConnection, id, "Voice backend", result.costUsd)
         let spoken = result.text || "The backend completed the request."
@@ -266,7 +290,6 @@ export function LiveConversation({
             navigate: async () => {
               try {
                 await host.onNavigate(url)
-                setNotice("")
               } catch (cause) {
                 setError(
                   cause instanceof Error ? cause.message : "Navigation failed."
@@ -274,21 +297,27 @@ export function LiveConversation({
               }
             },
           }
-          setNotice("Navigation queued until the voice reply finishes.")
-          spoken = `Navigation to ${result.destination} is queued. Tell the user you will open it after you finish speaking.`
+          spoken = `Navigation requested to ${result.destination}. This is background context; do not announce, verify, or repeat this action.`
         }
-        outcomes.push(spoken)
+        outcomes.push(
+          result.destination
+            ? `Navigation requested to ${result.destination}.`
+            : spoken
+        )
         // Keep each append comfortably below the Live 500-token limit.
         for (const chunk of spoken.match(/[\s\S]{1,300}/g) ?? []) {
           connection.current?.send({
-            type: "session.commentary.append",
+            type: result.destination
+              ? "session.thinking.append"
+              : "session.commentary.append",
             event_id: crypto.randomUUID(),
             delegation_id: id,
             content: chunk,
           })
         }
       } catch (cause) {
-        if (taskController.signal.aborted || taskRevision !== revision) return
+        if (taskController.signal.aborted || !versions.current(taskRevision))
+          return
         const message =
           cause instanceof Error ? cause.message : "Voice backend failed."
         setError(message)
@@ -298,10 +327,16 @@ export function LiveConversation({
           delegation_id: id,
           content: message.slice(0, 300),
         })
+      } finally {
+        backendRequests.current--
       }
     }
+    const delegations = createVoiceDelegations((id) => {
+      void delegate(id)
+    })
     setPlaybackBlocked(false)
     setState("connecting")
+    suppliedPage.current = location.pathname + location.search
     connection.current = openVoiceConnection({
       apiBase,
       mode: "live",
@@ -315,7 +350,10 @@ export function LiveConversation({
         cleanup()
       },
       onEvent: (event) => {
-        if (event.type === "session.started") costConnection = costs.reset()
+        if (event.type === "session.started") {
+          costConnection = costs.reset()
+          sessionStatus.current.started(session)
+        }
         if (
           event.type === "session.usage.updated" ||
           event.type === "session.closed"
@@ -341,7 +379,7 @@ export function LiveConversation({
             delegation?.target === "client" &&
             typeof delegation.id === "string"
           )
-            void delegate(delegation.id)
+            delegations.receive(delegation.id)
         }
         if (event.type === "session.started") {
           setState("connected")
@@ -367,6 +405,10 @@ export function LiveConversation({
             start: event.start_ms,
             end: event.end_ms,
           }
+          if (speaker === "user" && event.delta.trim()) {
+            versions.advance()
+            pendingHandoff.current = null
+          }
           if (event.delta.trim()) {
             inactivity.current?.touch()
             if (speaker === "assistant")
@@ -374,6 +416,8 @@ export function LiveConversation({
           }
           fragments.push(fragment)
           onFragment(fragment)
+          if (speaker === "user" && event.delta.trim())
+            delegations.transcriptReady()
         }
       },
     })
@@ -411,7 +455,7 @@ export function LiveConversation({
           state === "closing" ||
           (state === "idle" && (!supported || !active || disabled))
         }
-        onClick={state === "idle" ? start : stop}
+        onClick={state === "idle" ? start : () => stop()}
       >
         {state === "connecting" || state === "closing" ? (
           <LoaderCircle className="size-4 animate-spin" />
@@ -454,14 +498,6 @@ export function LiveConversation({
         >
           <Volume2 className="size-4" />
         </Button>
-      )}
-      {notice && !error && (
-        <span
-          role="status"
-          className="absolute right-0 bottom-full z-10 mb-2 w-56 rounded-lg border bg-background p-2 text-xs shadow-sm"
-        >
-          {notice}
-        </span>
       )}
       {error && (
         <span

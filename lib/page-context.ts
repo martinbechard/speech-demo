@@ -52,7 +52,7 @@ export function readPageContext(): PageContext {
   }
   return {
     title: document.title.slice(0, 300),
-    path: location.pathname.slice(0, 2048),
+    path: (location.pathname + location.search).slice(0, 2048),
     text: pieces.join("\n").slice(0, 16000),
     capturedAt: new Date().toISOString(),
   }

@@ -20,7 +20,35 @@ pnpm build
 pnpm start
 ```
 
-`pnpm start` serves the built frontend and chat API. `PORT` overrides 3100. The sample binds to localhost.
+`pnpm start` (or `pnpm start node`) serves the built frontend and Node API.
+To use the equivalent Python/LangGraph service, install Python 3.11+ dependencies once:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r python_service/requirements.txt
+pnpm start python
+```
+
+Both implementations use **the same port**, default 3100 (`PORT` overrides it),
+and read the same `.env.local` / `.env` files. **Every start stops any process
+listening on the selected TCP port**, first with SIGTERM and then SIGKILL if it
+has not exited within two seconds. The launcher requires `lsof` (macOS/Linux).
+`HOST` defaults to `127.0.0.1`; `PYTHON` can select another Python executable.
+
+`pnpm dev node` uses Vite development middleware. `pnpm dev python` builds and
+watches the frontend and reloads Python source; refresh the browser after a
+frontend rebuild (no Vite HMR in Python mode). Python startup builds the frontend
+if `dist/index.html` is missing; production otherwise uses the existing build.
+
+The Python service implements chat SSE, browser tools, page tools, web search,
+cost metadata, the voice agent, Live/Realtime sessions, and Whisper under the
+same API paths. LangGraph controls the model → server tools → model loop, bounded
+to five model calls. Browser navigation and questionnaires end the request and
+resume from the tool outputs sent by the widget. OpenAI requests use the Responses
+API directly inside graph nodes; no Node API process is needed in Python mode.
+See `python_service/` for the implementation.
+
+Run Python checks with `.venv/bin/python -m unittest discover -s python_service/tests -v`.
 
 ## Components and examples
 
@@ -36,6 +64,52 @@ The chat uses the official [shadcn chat pattern](https://ui.shadcn.com/docs/ai-e
 - `tools/`: Page reading, workspace navigation, OpenAI web search, and interactive questions.
 
 This uses the AI SDK protocol, not AG-UI. Conversations and the selected model are saved in sessionStorage and restored on refresh or same-origin page navigation in the same browser tab. New chat clears the saved conversation. The dummy workspace has no persisted project or team data.
+
+## Tools
+
+The configured tools are `get_current_page_path` (current path and query string only), `read_page` (current page snapshot), `navigate` (host-approved destinations), `ask_user` (interactive clarification), and `web_search` (OpenAI search). Text chat uses all five. Live voice uses the same registry without `ask_user`; it asks clarifying questions in speech. Search is registered for `openai/` model IDs, which includes all configured models.
+
+See [Tools in the design guide](public/design.html#tools) for inputs, execution ownership, source locations, and instructions for adding server, browser, and interactive tools. The guide covers registration, result rendering, voice support, and verification, with a minimal server-tool example.
+
+### Front-end tool handling
+
+| Tool | Execution | Front-end responsibility |
+| --- | --- | --- |
+| `get_current_page_path` | Server returns `{ path }` from the current request snapshot, including query parameters. | Capture page context and render the tool result; no page text is returned by this tool. |
+| `read_page` | Server returns the request's title, path, visible text, and capture time. | Capture the permitted page region and render the result. |
+| `navigate` | Browser action; no server `execute`. | Validate the host destination, queue navigation, and invoke the host callback after the reply/playback wait. |
+| `ask_user` | User interaction; no server `execute`. | Show a questionnaire with three choices per question plus free text, then return question/answer pairs. Text chat only. |
+| `web_search` | OpenAI provider tool. | Render search activity and sources; never execute the search again in the browser. |
+
+Text chat uses AI SDK `useChat` and typed tool message parts. The navigation handler and questionnaire submit results through `addToolOutput`, preserving `toolCallId`. Completed calls can trigger automatic model continuation, except when the last assistant message contains navigation. Text navigation waits for streaming to finish and successfully saves the conversation before invoking `onNavigate`; failures become tool errors.
+
+```mermaid
+sequenceDiagram
+    participant UI as Browser chat
+    participant API as Agent server
+    participant Model as Model/provider
+    UI->>API: Messages, destinations, page snapshot
+    API->>Model: Request with tool registry
+    Model-->>API: Tool call
+    alt Server or provider tool
+        API-->>UI: Stream tool result
+    else Navigation or questionnaire
+        API-->>UI: Stream tool input and call ID
+        UI->>UI: Validate navigation or collect answers
+        UI->>UI: addToolOutput with matching call ID
+        alt Questionnaire complete
+            UI->>API: Continue model response
+        else Navigation queued
+            UI->>UI: Wait for stream, save conversation, navigate
+        end
+    end
+```
+
+Live voice uses a different path: a client delegation calls `/api/speech/agent`, which returns JSON containing text, cost, tool names, and an optional destination. The browser sends commentary back to voice and handles navigation itself; it does not use text chat's `addToolOutput` or render backend tool traces. Navigation waits for 1.8 seconds of quiet audio/captions with no backend work in flight, without requiring new speech. A new delegation preserves a queued destination; a later navigation result replaces it. Stopping voice cancels the queue.
+
+Both page tools use snapshots captured at request start. `get_current_page_path` is available when the user asks about their location; the agent does not automatically verify or announce arrival after navigation. The result describes the page captured for that request. Restored sessions do not replay navigation or unfinished tool calls.
+
+See [Front-end tool-call handling](public/design.html#frontend-tool-calls) for the separate text and voice lifecycles, rendering states, persistence, error handling, and source locations.
 
 ## PrimeFaces + Quarkus demo
 
@@ -76,7 +150,7 @@ References: [Whisper/file transcription](https://developers.openai.com/api/docs/
 
 No router is required. The host supplies the destination list and callback; a router-based host can provide its own callback instead. The `navigate` tool accepts a destination ID, resolves it against the host list, and rejects external origins and non-HTTP URLs. It waits for the current response to finish and saves tool results before calling the host. If storage fails, tool navigation is cancelled with an error rather than losing history. Callback errors are shown in the chat. The tool result records a navigation request, not proof that the destination loaded.
 
-Embed the widget with the same storage key on every destination page. The host must serve those URLs (the demo server already does). Session storage is tab- and origin-scoped; it does not transfer history to another domain. The panel's open state is also restored. Unfinished calls are not automatically replayed after reload, and unsent drafts are not persisted.
+Embed the widget with the same storage key on every destination page. The host must serve those URLs (the demo server already does). Session storage is tab- and origin-scoped; it does not transfer history to another domain. The panel's open state is also restored. Unfinished calls are not automatically replayed after reload, and unsent drafts are restored from session storage.
 
 Run persistence and navigation checks with `node --import tsx --test tests/chat-session.test.ts`.
 
@@ -88,10 +162,32 @@ Live sessions are seeded with recent user/assistant history and the current app 
 
 **Display costs** is off by default and saved locally. One pill beside the microphone shows cumulative estimated USD for the connection. Starting a new voice/transcription connection, a Whisper recording, or New chat resets it. Stopping Live closes the connection (no paid standby) and leaves its final total visible. Duplicate cumulative Live usage reports replace the previous audio amount; late results from an older connection cannot change the new total.
 
-Live settings include an inactivity timeout in seconds (default 60, 0 disables). Only nonempty input/output transcript deltas refresh it. On expiry, the microphone stops and the Live session closes; click the voice button to reconnect. Usage updates and backend traces do not reset the timer. Internal backend progress traces are not displayed.
+Live settings include an inactivity timeout in seconds (default 60, 0 disables). Only nonempty input/output transcript deltas refresh it. On expiry, the microphone stops and the Live session closes; click the voice button to reconnect. A muted status entry in the conversation says “Voice streaming ended due to inactivity.” Other session endings say “Voice streaming ended.” These local data entries persist with chat history, are emitted once per started session, and are not sent to the model as speech or tool calls. Usage updates and backend traces do not reset the timer. Internal backend progress traces are not displayed.
 
 Estimates use OpenAI Standard rates verified on 2026-12-04: selected model input/output/cache usage, web-search calls, Live audio at $0.05/minute, live transcription at $0.017/minute, and Whisper at $0.006/minute. Transcription uses reported duration when available, otherwise recorded microphone duration. Live standby is not configured. Costs are estimates rather than invoices: missing usage, failed/aborted requests, account discounts, and future rate changes can cause differences. Usage is tracked even when pills are hidden, so toggling display does not reset it. Source: https://developers.openai.com/api/docs/pricing
 
 When GPT-Live is selected, a black circular waveform button appears beside the dictation microphone. It starts voice, shows a spinner while connecting, and becomes a stop control during a session. The text composer remains available. The microphone uses browser dictation in this mode and is disabled while live voice owns the microphone. Other configured dictation modes retain their existing microphone behavior.
 
 Design documentation: [Fieldwork hybrid application design](public/design.html), served at http://127.0.0.1:3100/design.html. Includes session persistence and deployment, sequence, component, and activity diagrams.
+
+Live navigation results are delivered as silent `session.thinking.append` context, rather than spoken commentary, so they do not force a second acknowledgement. Other backend answers still use `session.commentary.append`. Reconnection supplies the current page once and queues early delegations until fresh user speech is transcribed. The request includes the current page path; a page-check tool call is not required to obtain that snapshot. Overlapping speech fragments stay grouped by speaker unless a completed intervening reply marks a new exchange. Only the latest user message is a scroll anchor.
+
+### Real-model navigation checks
+
+The opt-in `tests/navigation-live.test.ts` sends requests through `/api/speech/agent` and requires a validated final `navigation` action with the expected destination, without a `navigate` tool call. It covers English, French, and a retry using history, with Sol 6.2 by default. Run against the Python service:
+
+```sh
+RUN_LIVE_NAVIGATION_TESTS=1 node --import tsx --test tests/navigation-live.test.ts
+```
+
+Set `NAVIGATION_TEST_BASE_URL` to the running service origin and `NAVIGATION_TEST_MODEL` to another supported model if needed. These checks use the service's configured API credentials and incur model charges; the normal test suite skips them. They verify final action selection, not Live microphone delegation, audio playback, or browser page loading. `tests/voice-delegation.test.ts` separately checks both transcript/delegation event orders and duplicate suppression. Navigation still requires the Live model to emit a client delegation.
+
+Python is currently the primary backend. Deferred Node work is tracked in [Python service Node follow-ups](python_service/NODE_FOLLOWUPS.md). Voice delegation now sends an explicit `currentRequest` and excludes duplicate live transcript messages from the separate history field. Reconnect includes a final instruction boundary marking restored messages as historical, with no pending request.
+
+### Python voice reply contract
+
+`POST /api/speech/agent` returns one complete JSON reply with `text`, `navigation` (either `null` or `{ "destination": "customer" }`), `costUsd`, and the names of any lookup tools used. Python requests a strict Responses API JSON schema whose destination enum comes from the host allowlist, then validates the final reply again. Voice navigation is no longer a tool; typed chat retains its existing tool protocol. Page-reading and web-search tools still run before the final voice reply. Malformed, incomplete, refused, or unfinished tool responses never expose a navigation action.
+
+The browser consumes the complete HTTP response, validates the action and same-origin destination, and queues it until the existing quiet interval finishes. New user transcript content invalidates older results and cancels queued navigation. Navigation acknowledgements remain silent backend context, avoiding an extra spoken confirmation. This change does not supply a reliable speech-end event or replace Live delegation/turn detection.
+
+Node remains deferred and returns the legacy `destination` shape. The shared frontend supports that legacy shape without treating an invalid new `navigation` object as a legacy response.

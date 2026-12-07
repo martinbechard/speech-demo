@@ -116,6 +116,20 @@ test("GPT-Live-1.1 uses the Live endpoint and returns only its SDP answer", asyn
         const config = JSON.parse(String(init?.body))
         assert.equal(config.session.model, "gpt-live-1.1")
         assert.equal(config.session.delegation.type, "client")
+        assert.match(config.session.instructions, /acknowledge at most once/)
+        assert.match(
+          config.session.instructions,
+          /Background page updates and navigation results require no spoken response/
+        )
+        assert.match(
+          config.session.instructions,
+          /Do not automatically check or announce navigation completion/
+        )
+        assert.match(
+          config.session.input[0].content[0].text,
+          /wait silently for fresh user input/
+        )
+
         assert.match(
           config.session.input[0].content[0].text,
           /Fieldwork.*\/team/
@@ -126,6 +140,10 @@ test("GPT-Live-1.1 uses the Live endpoint and returns only its SDP answer", asyn
           "Remember the customer portal"
         )
         assert.equal(config.session.input[2].content[0].type, "output_text")
+        assert.match(
+          config.session.input.at(-1).content[0].text,
+          /There is no pending user request/
+        )
         assert.equal(config.transport.type, "webrtc")
         assert.equal(config.transport.sdp, "v=0 offer")
         return Response.json(

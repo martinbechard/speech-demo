@@ -159,6 +159,14 @@ export function Chat({
     [apiBase, stop]
   )
 
+  const onVoiceEnded = React.useCallback(
+    (message: ChatUIMessage) => {
+      messageOrder.observe([message])
+      setMessages((current) => messageOrder.merge(current, [message]))
+    },
+    [messageOrder, setMessages]
+  )
+
   const timeline = messageOrder.merge<ChatUIMessage>(
     messages,
     voiceTurns.map((turn) => ({
@@ -313,7 +321,10 @@ export function Chat({
                   <MessageScrollerItem
                     key={message.id}
                     messageId={message.id}
-                    scrollAnchor={message.role === "user"}
+                    scrollAnchor={
+                      message.id ===
+                      timeline.findLast((item) => item.role === "user")?.id
+                    }
                   >
                     <ChatMessage
                       message={message}
@@ -413,9 +424,11 @@ export function Chat({
                       disabled={dictating}
                       onRunningChange={setVoiceRunning}
                       onFragment={onVoiceFragment}
+                      onEnded={onVoiceEnded}
                       navigation={navigation}
                       model={resolvedModel}
                       historyMessages={timeline.map((message) => ({
+                        id: message.id,
                         role: message.role,
                         text: message.parts
                           .filter((part) => part.type === "text")

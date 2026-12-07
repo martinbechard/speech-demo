@@ -41,3 +41,8 @@ next-env.d.ts
 
 /dist/
 /primefaces-demo/target/
+
+# Python service
+/.venv/
+__pycache__/
+*.pyc

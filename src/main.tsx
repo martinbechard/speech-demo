@@ -142,6 +142,7 @@ function App() {
                     ? "A good day to move things forward."
                     : view}
                 </h1>
+                <p className="technology-subtitle">Built with React</p>
                 <p>A shared space for the details and the bigger picture.</p>
               </div>
               <span className="date-label">Friday, December 4</span>

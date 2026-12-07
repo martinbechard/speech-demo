@@ -75,6 +75,7 @@ export function Customer() {
             <div>
               <p className="eyebrow">CUSTOMER DATA</p>
               <h1>Customer</h1>
+              <p className="technology-subtitle">Built with React · Served by Quarkus</p>
               <p>View customer names, companies, and contact details.</p>
             </div>
           </div>

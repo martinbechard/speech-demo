@@ -145,18 +145,18 @@ export function VoiceSettings({
                   }}
                 >
                   <option value="quarkus">Through Quarkus (same origin)</option>
-                  <option value="node">Direct to Node</option>
+                  <option value="node">Direct to Agent</option>
                 </select>
               </label>
               <p className="settings-help">
                 {draft.mode === "quarkus"
                   ? "Use the page’s server to forward chat and speech requests. This is the default for the hybrid app."
-                  : "Send chat and speech requests to your Node server. The OpenAI key stays on that server."}
+                  : "Send chat and speech requests to your agent server. The OpenAI key stays on that server."}
               </p>
               {draft.mode === "node" && (
                 <>
                   <label className="settings-field">
-                    Node server URL
+                    Agent server URL
                     <input
                       type="url"
                       required
@@ -176,7 +176,7 @@ export function VoiceSettings({
                     />
                   </label>
                   <p id="node-url-help" className="settings-help">
-                    Use an origin only, without /api. The demo Node server
+                    Use an origin only, without /api. The demo agent server
                     accepts requests from any page origin.
                   </p>
                 </>

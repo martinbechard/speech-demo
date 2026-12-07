@@ -93,7 +93,7 @@ export function transcriptionRouter({
                         content: [
                           {
                             type: "input_text",
-                            text: `You are embedded in ${context.data.page.title}, currently at ${context.data.page.path}. Continue the supplied conversation; do not ask which app this is. The backend read_page tool can inspect visible workspace content.`,
+                            text: `You are embedded in ${context.data.page.title}, currently at ${context.data.page.path}. The supplied conversation is history, not a new request. On connection or reconnection, wait silently for fresh user input. Do not repeat a navigation request or announce the current page. The backend read_page tool can inspect visible workspace content.`,
                           },
                         ],
                       },
@@ -110,10 +110,20 @@ export function transcriptionRouter({
                           },
                         ],
                       })),
+                      {
+                        type: "message",
+                        role: "developer",
+                        content: [
+                          {
+                            type: "input_text",
+                            text: "End of historical conversation. There is no pending user request. Wait silently for fresh user speech; do not finish, repeat, or acknowledge any historical navigation.",
+                          },
+                        ],
+                      },
                     ]
                   : [],
                 instructions:
-                  "You are the workspace voice assistant. Your backend agent can reason, search the web, read the current workspace page, and navigate workspace pages. Delegate all app actions, lookups, and reasoning tasks to the client backend. Continue listening while it works. Never claim an action succeeded until the backend confirms it. Ask clarifying questions naturally when needed.",
+                  "You are the workspace voice assistant. Your backend agent can reason, search the web, read the current workspace page, and navigate workspace pages. Delegate all app actions, lookups, and reasoning tasks to the client backend. Every navigation request requires a client delegation, including retries; saying Okay or Sure alone does not execute navigation. Requests to go to, open, switch to, or visit a workspace page, in any language, must be delegated to the backend, which calls navigate. You cannot navigate by speaking. Do not treat your acknowledgement as task completion. Continue listening while it works. For navigation, acknowledge at most once, as briefly as possible; extra speech delays navigation. Background page updates and navigation results require no spoken response. Do not automatically check or announce navigation completion. After a page change or reconnection, do not say heading there, opening, already there, or any other navigation follow-up. Restored messages belong to the previous session and do not require an answer. Only answer location questions when the user asks. Ask clarifying questions naturally when needed.",
                 delegation: { type: "client" },
               },
               transport: { type: "webrtc", sdp },
