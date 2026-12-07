@@ -1,3 +1,8 @@
+import {
+  createVoiceHandoff,
+  consumeVoiceActive,
+  setVoiceActive,
+} from "@/lib/voice-handoff"
 import { useVoiceTimeout } from "@/lib/voice-settings"
 import { createInactivityTimer } from "@/lib/voice-inactivity"
 import { useCosts } from "@/lib/cost-context"
@@ -17,6 +22,7 @@ import type { VoiceFragment } from "@/lib/live-transcript"
 
 export function LiveConversation({
   active,
+  storageKey,
   disabled = false,
   onRunningChange,
   onFragment,
@@ -25,6 +31,7 @@ export function LiveConversation({
   history,
   historyMessages,
 }: {
+  storageKey: string
   disabled?: boolean
   onRunningChange: (running: boolean) => void
   active: boolean
@@ -62,7 +69,55 @@ export function LiveConversation({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const closing = useRef(false)
   const mounted = useRef(true)
+  const leaving = useRef(false)
+  const reconnectChecked = useRef(false)
+  const pendingHandoff = useRef<{
+    gate: ReturnType<typeof createVoiceHandoff>
+    navigate: () => Promise<void>
+  } | null>(null)
+  const rememberActive = useCallback(
+    (value: boolean) => {
+      try {
+        setVoiceActive(sessionStorage, storageKey, value)
+      } catch {
+        /* Optional reconnect. */
+      }
+    },
+    [storageKey]
+  )
+  useEffect(() => {
+    const leave = () => {
+      leaving.current = true
+    }
+    const restore = () => {
+      leaving.current = false
+    }
+    window.addEventListener("pagehide", leave)
+    window.addEventListener("pageshow", restore)
+    return () => {
+      window.removeEventListener("pagehide", leave)
+      window.removeEventListener("pageshow", restore)
+    }
+  }, [])
+  useEffect(() => {
+    const poll = setInterval(() => {
+      const pending = pendingHandoff.current
+      if (!pending) return
+      const playing = connection.current?.playbackActive()
+      if (playing !== false) {
+        if (playing) pending.gate.activity(performance.now())
+        return
+      }
+      if (pending.gate.ready(performance.now())) {
+        pendingHandoff.current = null
+        void pending.navigate()
+      }
+    }, 100)
+    return () => clearInterval(poll)
+  }, [])
   const cleanup = useCallback(() => {
+    pendingHandoff.current = null
+    if (!leaving.current) rememberActive(false)
     inactivity.current?.cancel()
     backend.current?.abort()
     clearTimeout(timer.current)
@@ -70,9 +125,11 @@ export function LiveConversation({
     connection.current = null
     closing.current = false
     if (mounted.current) setState("idle")
-  }, [])
+  }, [rememberActive])
   const stop = useCallback(() => {
     if (!connection.current || closing.current) return
+    pendingHandoff.current = null
+    if (!leaving.current) rememberActive(false)
     inactivity.current?.cancel()
     backend.current?.abort()
     closing.current = true
@@ -90,7 +147,7 @@ export function LiveConversation({
         )
       cleanup()
     }, 15000)
-  }, [cleanup])
+  }, [cleanup, rememberActive])
   useEffect(() => {
     if (!active) stop()
   }, [active, stop])
@@ -144,6 +201,7 @@ export function LiveConversation({
     const delegate = async (id: string) => {
       if (seen.has(id) || taskController.signal.aborted) return
       seen.add(id)
+      pendingHandoff.current = null
       const taskRevision = ++revision
       const context = latest.current
       try {
@@ -194,8 +252,22 @@ export function LiveConversation({
             context.navigation.destinations,
             location.origin
           )
-          await context.navigation.onNavigate(url)
-          spoken = `Opened ${result.destination}.`
+          const host = context.navigation
+          pendingHandoff.current = {
+            gate: createVoiceHandoff(performance.now()),
+            navigate: async () => {
+              try {
+                await host.onNavigate(url)
+                setNotice("")
+              } catch (cause) {
+                setError(
+                  cause instanceof Error ? cause.message : "Navigation failed."
+                )
+              }
+            },
+          }
+          setNotice("Navigation queued until the voice reply finishes.")
+          spoken = `Navigation to ${result.destination} is queued. Tell the user you will open it after you finish speaking.`
         }
         outcomes.push(spoken)
         // Keep each append comfortably below the Live 500-token limit.
@@ -262,7 +334,10 @@ export function LiveConversation({
           )
             void delegate(delegation.id)
         }
-        if (event.type === "session.started") setState("connected")
+        if (event.type === "session.started") {
+          setState("connected")
+          rememberActive(true)
+        }
         if (event.type === "playback.blocked") setPlaybackBlocked(true)
         const speaker =
           event.type === "session.input_transcript.delta"
@@ -283,13 +358,26 @@ export function LiveConversation({
             start: event.start_ms,
             end: event.end_ms,
           }
-          if (event.delta.trim()) inactivity.current?.touch()
+          if (event.delta.trim()) {
+            inactivity.current?.touch()
+            if (speaker === "assistant")
+              pendingHandoff.current?.gate.activity(performance.now())
+          }
           fragments.push(fragment)
           onFragment(fragment)
         }
       },
     })
   }
+  useEffect(() => {
+    if (!active || disabled || reconnectChecked.current) return
+    reconnectChecked.current = true
+    try {
+      if (consumeVoiceActive(sessionStorage, storageKey)) start()
+    } catch {
+      /* Session storage may be unavailable. */
+    }
+  })
   const supported =
     typeof RTCPeerConnection !== "undefined" &&
     typeof navigator.mediaDevices?.getUserMedia === "function"
@@ -347,8 +435,8 @@ export function LiveConversation({
           aria-label="Play assistant voice"
           title="Play assistant voice"
           onClick={() => {
-            void audio.current
-              ?.play()
+            void connection.current
+              ?.resumePlayback()
               .then(() => setPlaybackBlocked(false))
               .catch(() =>
                 setError("Could not play assistant audio. Try again.")

@@ -23,6 +23,9 @@ export function openVoiceConnection({
   let media: MediaStream | undefined
   let sender: RTCRtpSender | undefined
   let captureGeneration = 0
+  let playbackContext: AudioContext | undefined
+  let analyser: AnalyserNode | undefined
+  let samples: Uint8Array<ArrayBuffer> | undefined
   let closed = false
   let ready = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,6 +38,7 @@ export function openVoiceConnection({
     media?.getTracks().forEach((track) => track.stop())
     events.close()
     peer.close()
+    void playbackContext?.close().catch(() => {})
     if (audio) {
       audio.pause()
       audio.srcObject = null
@@ -56,6 +60,18 @@ export function openVoiceConnection({
   peer.ontrack = (event) => {
     if (!audio || closed) return
     audio.srcObject = new MediaStream([event.track])
+    playbackContext = new AudioContext()
+    analyser = playbackContext.createAnalyser()
+    analyser.fftSize = 2048
+    samples = new Uint8Array(analyser.fftSize)
+    playbackContext.createMediaStreamSource(audio.srcObject).connect(analyser)
+    void playbackContext
+      .resume()
+      .then(() => {
+        if (playbackContext?.state !== "running")
+          onEvent({ type: "playback.blocked" })
+      })
+      .catch(() => onEvent({ type: "playback.blocked" }))
     void audio.play().catch(() => onEvent({ type: "playback.blocked" }))
   }
   events.onclose = () => {
@@ -167,6 +183,22 @@ export function openVoiceConnection({
   void connect()
   return {
     close,
+    playbackActive: () => {
+      // A suspended player cannot establish that the spoken reply has finished.
+      if (
+        !analyser ||
+        !samples ||
+        playbackContext?.state !== "running" ||
+        audio?.paused
+      )
+        return null
+      analyser.getByteTimeDomainData(samples)
+      return samples.some((sample) => Math.abs(sample - 128) > 3)
+    },
+    resumePlayback: async () => {
+      await playbackContext?.resume()
+      await audio?.play()
+    },
     startCapture: async () => {
       if (closed || !ready || !sender)
         throw new Error("Dictation connection is not ready.")

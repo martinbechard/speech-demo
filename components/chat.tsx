@@ -381,6 +381,7 @@ export function Chat({
               voiceProvider === "live"
                 ? (dictating) => (
                     <LiveConversation
+                      storageKey={storageKey}
                       active={active}
                       disabled={dictating}
                       onRunningChange={setVoiceRunning}

@@ -232,3 +232,76 @@ test("closing a primed session during permission prevents a late microphone from
   assert.equal(stopped, true)
   assert.equal(FakePeer.current.sender.track, null)
 })
+
+test("handoff playback monitoring distinguishes speech, silence and blocked playback", async (t) => {
+  let level = 128
+  let closed = false
+  const context = {
+    state: "running",
+    createAnalyser: () => ({
+      fftSize: 2048,
+      getByteTimeDomainData: (samples: Uint8Array) => samples.fill(level),
+    }),
+    createMediaStreamSource: () => ({ connect() {} }),
+    async resume() {
+      this.state = "running"
+    },
+    async close() {
+      closed = true
+    },
+  }
+  replaceGlobal(
+    t,
+    "AudioContext",
+    class {
+      constructor() {
+        return context
+      }
+    }
+  )
+  replaceGlobal(t, "MediaStream", class {})
+  replaceGlobal(t, "RTCPeerConnection", FakePeer)
+  replaceGlobal(t, "navigator", {
+    mediaDevices: {
+      getUserMedia: async () => ({
+        getAudioTracks: () => [],
+        getTracks: () => [],
+      }),
+    },
+  })
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ sdp: "v=0 answer" })
+  )
+  const audio = {
+    paused: false,
+    srcObject: null,
+    async play() {
+      this.paused = false
+    },
+    pause() {
+      this.paused = true
+    },
+  }
+  const connection = openVoiceConnection({
+    mode: "live",
+    audio: audio as unknown as HTMLAudioElement,
+    onEvent() {},
+    onError(message) {
+      assert.fail(message)
+    },
+  })
+  await tick()
+  assert.equal(connection.playbackActive(), null)
+  ;(
+    FakePeer.current as unknown as { ontrack: (event: object) => void }
+  ).ontrack({ track: {} })
+  assert.equal(connection.playbackActive(), false)
+  level = 150
+  assert.equal(connection.playbackActive(), true)
+  audio.paused = true
+  assert.equal(connection.playbackActive(), null)
+  await connection.resumePlayback()
+  assert.equal(connection.playbackActive(), true)
+  connection.close()
+  assert.equal(closed, true)
+})

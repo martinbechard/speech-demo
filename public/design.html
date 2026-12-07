@@ -99,7 +99,7 @@ if (mount) {
 <li>Send a message asking the assistant to describe the current page. Check that its reply reflects the marked workspace.</li>
 <li>After the reply finishes, ask chat to navigate to Customer. Check that the page changes and the conversation remains visible.</li>
 <li>Reload the page, then test Back and Forward. Check draft recovery and the cached-page limitation described above.</li>
-<li>If using voice, navigate while connected. The new page should require a new voice connection.</li>
+<li>If using voice, navigate while connected. The reply should finish before assistant navigation. The new page should automatically reconnect live voice; browser playback restrictions may require clicking Play assistant voice.</li>
 </ol>
 <p>Run the storage and navigation tests:</p>
 <pre><code>node --import tsx --test tests/chat-draft.test.ts tests/chat-session.test.ts tests/hybrid-navigation.test.ts</code></pre>
