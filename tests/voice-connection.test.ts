@@ -1,3 +1,6 @@
+// AI attribution: Modified with AI assistance.
+// Responsibility: Verify voice setup, selected API routing, and resource cleanup.
+// Design: public/design.html#api-routing
 import assert from "node:assert/strict"
 import { test, type TestContext } from "node:test"
 import { openVoiceConnection } from "../lib/voice-connection"
@@ -67,6 +70,31 @@ class FakePeer {
   }
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+test("voice handshakes use the selected Node server and close aborts the request", async (t) => {
+  replaceGlobal(t, "RTCPeerConnection", FakePeer)
+  let signal: AbortSignal | null | undefined
+  const request = t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      assert.equal(url, "https://ai.example/api/speech/session")
+      signal = init?.signal
+      return Response.json({ sdp: "v=0 answer" })
+    }
+  )
+  const connection = openVoiceConnection({
+    apiBase: "https://ai.example",
+    mode: "realtime",
+    prepareOnly: true,
+    onEvent() {},
+    onError: assert.fail,
+  })
+  await tick()
+  assert.equal(request.mock.callCount(), 1)
+  connection.close()
+  assert.equal(signal?.aborted, true)
+})
 
 test("voice connection waits for session readiness, sends close and releases microphone", async (t) => {
   const track = {

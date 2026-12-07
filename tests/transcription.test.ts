@@ -54,7 +54,7 @@ test("Whisper forwards audio with server credentials and returns only transcript
   )
 })
 
-test("missing key, invalid input, and cross-origin requests do not reach OpenAI", async () => {
+test("missing key and invalid input do not reach OpenAI, including cross-origin requests", async () => {
   await serve(
     {
       apiKey: () => undefined,
@@ -75,7 +75,7 @@ test("missing key, invalid input, and cross-origin requests do not reach OpenAI"
             headers: { ...audio.headers, Origin: "https://other.example" },
           })
         ).status,
-        403
+        503
       )
       assert.equal(
         (

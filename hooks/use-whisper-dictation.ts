@@ -1,7 +1,12 @@
+// AI attribution: Modified with AI assistance.
+// Responsibility: Capture and transcribe audio through the selected API server.
+// Design: public/design.html#api-routing
+import { useApiBase } from "@/lib/api-context"
 import { useCosts } from "@/lib/cost-context"
 import { audioCost } from "@/lib/costs"
 import * as React from "react"
 
+/** Cancel capture and transcription when disabled, unmounted, or routed to another server. */
 export function useWhisperDictation({
   value,
   onChange,
@@ -12,6 +17,7 @@ export function useWhisperDictation({
   enabled: boolean
 }) {
   const costs = useCosts()
+  const apiBase = useApiBase()
   const [listening, setListening] = React.useState(false)
   const [processing, setProcessing] = React.useState(false)
   const [error, setError] = React.useState("")
@@ -42,6 +48,12 @@ export function useWhisperDictation({
     }
     return cancel
   }, [enabled, cancel])
+  React.useEffect(() => {
+    cancel()
+    setListening(false)
+    setProcessing(false)
+    return cancel
+  }, [apiBase, cancel])
 
   async function toggle() {
     if (recorder.current) {
@@ -96,7 +108,7 @@ export function useWhisperDictation({
         controller.current = new AbortController()
         void (async () => {
           try {
-            const response = await fetch("/api/speech/whisper", {
+            const response = await fetch(`${apiBase}/api/speech/whisper`, {
               method: "POST",
               headers: { "Content-Type": mimeType },
               body: new Blob(chunks, { type: mimeType }),

@@ -1,3 +1,7 @@
+/* AI attribution: Modified with AI assistance.
+ * Responsibility: Style the workspace, chat panel, and responsive settings dialog.
+ * Design: public/design.html#api-routing
+ */
 :root {
   color-scheme: light;
 }
@@ -516,11 +520,22 @@ h1 {
 .voice-settings-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; }
 .voice-settings-footer { flex-shrink: 0; padding: 12px 24px; border-top: 1px solid var(--border); }
 .voice-settings-dialog::backdrop { background: #11182766; }
-.voice-provider-option { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
-.voice-provider-option:has(input:checked) { border-color: var(--primary); background: var(--muted); }
-.voice-provider-option input { margin-top: 4px; accent-color: var(--primary); }
-.voice-provider-option strong { display: block; font-size: 14px; }
-.voice-provider-option small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted-foreground); }
+.settings-sections { display: flex; flex-shrink: 0; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.settings-sections button { flex: 1; min-width: 0; min-height: 44px; padding: 8px 4px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+.settings-sections button[aria-pressed="true"] { background: var(--muted); color: var(--primary); font-weight: 600; }
+.settings-sections button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.settings-stack { display: flex; flex-direction: column; gap: 14px; }
+.settings-field { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 500; }
+.settings-field input, .settings-field select { width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font: inherit; }
+.settings-help, .settings-toggle small { font-size: 12px; font-weight: 400; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.settings-toggle { display: flex; align-items: flex-start; gap: 12px; font-size: 14px; cursor: pointer; }
+.settings-toggle input { margin-top: 4px; accent-color: var(--primary); }
+.settings-toggle small { display: block; margin-top: 6px; }
+@media (max-width: 480px), (max-height: 500px) {
+  .voice-settings-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 12px; }
+  .voice-settings-header, .voice-settings-footer { padding: 8px 16px; }
+  .voice-settings-body { padding: 16px; }
+}
 
 .customer-table-scroll { max-width: 100%; overflow-x: auto; margin: 20px 0; }
 .customer-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }

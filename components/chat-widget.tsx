@@ -1,4 +1,9 @@
+// AI attribution: Modified with AI assistance.
+// Responsibility: Host persistent chat preferences and the workspace chat panel.
+// Design: public/design.html#api-routing
 import { CostProvider, DisplayCostsContext } from "@/lib/cost-context"
+import { ApiBaseContext } from "@/lib/api-context"
+import { readApiConnection, type ApiConnection } from "@/lib/api-connection"
 import { useEffect, useRef, useState } from "react"
 import { MessageCircle, Minus, Plus, Sparkles } from "lucide-react"
 import { VoiceSettings } from "@/components/voice-settings"
@@ -14,7 +19,7 @@ import type { NavigationOptions } from "@/lib/chat-session"
 import { MODELS } from "@/lib/models"
 import { saveDraft } from "@/lib/chat-draft"
 
-// Keep the chat mounted while minimized so messages and in-flight replies survive.
+/** Keep chat mounted while minimized so messages and in-flight replies survive. */
 export function ChatWidget({
   destinations = [],
   onNavigate,
@@ -24,6 +29,26 @@ export function ChatWidget({
   onNavigate?: NavigationOptions["onNavigate"]
   storageKey?: string
 }) {
+  const [apiConnection, setApiConnection] = useState(() =>
+    readApiConnection(
+      { getItem: (key) => localStorage.getItem(key) },
+      storageKey,
+      location.origin
+    )
+  )
+  function changeApiConnection(value: ApiConnection) {
+    setApiConnection(value)
+    try {
+      localStorage.setItem(
+        `${storageKey}:api-connection`,
+        JSON.stringify(value)
+      )
+      return "Connection applied."
+    } catch {
+      return "Connection applied for this page. Browser storage is unavailable; it will not survive a reload."
+    }
+  }
+  const apiBase = apiConnection.mode === "node" ? apiConnection.nodeOrigin : ""
   const [open, setOpen] = useState(() => {
     try {
       return sessionStorage.getItem(`${storageKey}:open`) === "true"
@@ -138,6 +163,8 @@ export function ChatWidget({
             </p>
           </div>
           <VoiceSettings
+            apiConnection={apiConnection}
+            onApiConnectionChange={changeApiConnection}
             voiceTimeout={voiceTimeout}
             onVoiceTimeoutChange={changeVoiceTimeout}
             displayCosts={displayCosts}
@@ -172,25 +199,27 @@ export function ChatWidget({
             <Minus />
           </Button>
         </header>
-        <VoiceSettingsContext.Provider value={voiceProvider}>
-          <PrimeDictationContext.Provider value={primeDictation}>
-            <DisplayCostsContext.Provider value={displayCosts}>
-              <VoiceTimeoutContext.Provider value={voiceTimeout}>
-                <CostProvider key={thread}>
-                  <Chat
-                    key={thread}
-                    models={MODELS}
-                    active={open}
-                    storageKey={storageKey}
-                    navigation={
-                      onNavigate ? { destinations, onNavigate } : undefined
-                    }
-                  />
-                </CostProvider>
-              </VoiceTimeoutContext.Provider>
-            </DisplayCostsContext.Provider>
-          </PrimeDictationContext.Provider>
-        </VoiceSettingsContext.Provider>
+        <ApiBaseContext.Provider value={apiBase}>
+          <VoiceSettingsContext.Provider value={voiceProvider}>
+            <PrimeDictationContext.Provider value={primeDictation}>
+              <DisplayCostsContext.Provider value={displayCosts}>
+                <VoiceTimeoutContext.Provider value={voiceTimeout}>
+                  <CostProvider key={thread}>
+                    <Chat
+                      key={thread}
+                      models={MODELS}
+                      active={open}
+                      storageKey={storageKey}
+                      navigation={
+                        onNavigate ? { destinations, onNavigate } : undefined
+                      }
+                    />
+                  </CostProvider>
+                </VoiceTimeoutContext.Provider>
+              </DisplayCostsContext.Provider>
+            </PrimeDictationContext.Provider>
+          </VoiceSettingsContext.Provider>
+        </ApiBaseContext.Provider>
       </section>
       <Button
         ref={launcher}

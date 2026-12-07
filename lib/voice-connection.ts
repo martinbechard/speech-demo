@@ -1,8 +1,13 @@
+// AI attribution: Modified with AI assistance.
+// Responsibility: Own a cancellable browser voice connection and its server handshake.
+// Design: public/design.html#api-routing
 import type { z } from "zod"
 import type { liveContextSchema } from "./page-context"
 export type VoiceEvent = Record<string, unknown> & { type: string }
 
+/** Negotiate voice through the selected API origin; close releases capture and transport. */
 export function openVoiceConnection({
+  apiBase = "",
   mode,
   onEvent,
   onError,
@@ -10,6 +15,7 @@ export function openVoiceConnection({
   prepareOnly = false,
   context,
 }: {
+  apiBase?: string
   mode: "live" | "realtime"
   onEvent: (event: VoiceEvent) => void
   onError: (message: string) => void
@@ -147,7 +153,7 @@ export function openVoiceConnection({
         })
       }
       if (closed) return
-      const response = await fetch("/api/speech/session", {
+      const response = await fetch(`${apiBase}/api/speech/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

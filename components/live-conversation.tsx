@@ -3,6 +3,10 @@ import {
   consumeVoiceActive,
   setVoiceActive,
 } from "@/lib/voice-handoff"
+// AI attribution: Modified with AI assistance.
+// Responsibility: Run live voice and backend delegation using one selected API route.
+// Design: public/design.html#api-routing
+import { useApiBase } from "@/lib/api-context"
 import { useVoiceTimeout } from "@/lib/voice-settings"
 import { createInactivityTimer } from "@/lib/voice-inactivity"
 import { useCosts } from "@/lib/cost-context"
@@ -20,6 +24,7 @@ import { groupVoiceTranscript } from "@/lib/live-transcript"
 import { resolveDestination, type NavigationOptions } from "@/lib/chat-session"
 import type { VoiceFragment } from "@/lib/live-transcript"
 
+/** Preserve transcripts while owning voice connection and delegated-request cleanup. */
 export function LiveConversation({
   active,
   storageKey,
@@ -42,6 +47,7 @@ export function LiveConversation({
   onFragment: (fragment: VoiceFragment) => void
 }) {
   const costs = useCosts()
+  const apiBase = useApiBase()
   const timeoutSeconds = useVoiceTimeout()
   const inactivity = useRef<ReturnType<typeof createInactivityTimer> | null>(
     null
@@ -148,6 +154,8 @@ export function LiveConversation({
       cleanup()
     }, 15000)
   }, [cleanup, rememberActive])
+  // Close immediately on route changes so an old voice task cannot use the new server.
+  useEffect(() => () => cleanup(), [apiBase, cleanup])
   useEffect(() => {
     if (!active) stop()
   }, [active, stop])
@@ -212,7 +220,7 @@ export function LiveConversation({
           throw new Error(
             "I did not receive the request transcript. Please repeat it."
           )
-        const response = await fetch("/api/speech/agent", {
+        const response = await fetch(`${apiBase}/api/speech/agent`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: taskController.signal,
@@ -295,6 +303,7 @@ export function LiveConversation({
     setPlaybackBlocked(false)
     setState("connecting")
     connection.current = openVoiceConnection({
+      apiBase,
       mode: "live",
       context: buildLiveContext(
         readPageContext(),
