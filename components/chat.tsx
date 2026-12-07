@@ -251,7 +251,7 @@ export function Chat({
             <EmptyHeader>
               <EmptyTitle>What can I help with?</EmptyTitle>
               <EmptyDescription>
-                Ask a question, search the web, or explore a GitHub repository.
+                Ask a question, read the current page, or navigate the workspace.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
@@ -374,6 +374,7 @@ export function Chat({
         )}
         <div>
           <PromptForm
+            storageKey={storageKey}
             active={active}
             voiceRunning={voiceRunning}
             voiceControl={

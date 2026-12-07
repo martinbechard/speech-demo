@@ -1,0 +1,69 @@
+/* AI attribution: Generated with AI assistance.
+   Responsibility: Adapt PrimeFaces controls to the shared Fieldwork design. */
+.sidebar nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+  color: #b5cbca;
+  text-decoration: none;
+  min-height: 44px;
+  font-family: inherit;
+  font-weight: 400;
+  line-height: 20px;
+}
+.sidebar nav a .pi { width: 18px; flex: 0 0 18px; font-size: 18px; text-align: center; }
+.sidebar nav a.active, .sidebar nav a:hover {
+  background: #ffffff12;
+  color: white;
+}
+.sidebar nav a:focus-visible {
+  outline: 2px solid #d7e9b6;
+  outline-offset: 2px;
+}
+.project-symbol .pi { font-size: 23px; }
+.fieldwork-progress.ui-progressbar {
+  height: 4px;
+  background: #edf1f2;
+  border: 0;
+  border-radius: 4px;
+  margin-top: 10px;
+  overflow: hidden;
+}
+.fieldwork-progress .ui-progressbar-value {
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--project-color);
+}
+.refresh-projects.ui-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid #dce5e6;
+  border-radius: 6px;
+  background: white;
+  color: #4f666e;
+  font-size: 11px;
+  cursor: pointer;
+}
+.refresh-projects .ui-button-text { padding: 0; }
+.refresh-projects .ui-button-icon-left { position: static; margin: 0; font-size: 11px; }
+.refresh-projects:hover { background: #eaf1ec; }
+@media (max-width: 720px) { .topbar-right > i { display: none; } }
+
+.hybrid-page-link { color: #32665c; text-decoration: underline; text-underline-offset: 3px; }
+.hybrid-page-link:focus-visible { outline: 2px solid #32665c; outline-offset: 4px; }
+
+/* Same-origin document navigation keeps a brief visual transition where supported. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 120ms; }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+}

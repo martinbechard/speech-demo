@@ -14,10 +14,6 @@ const suggestions = [
       "Search the web for the official React documentation and give me a quick starting point.",
   },
   {
-    label: "Look up a repo",
-    prompt: "What are the GitHub stats for facebook/react?",
-  },
-  {
     label: "Plan a dinner",
     prompt:
       "Help me plan a birthday dinner — ask me a few clarifying questions first, then suggest a menu.",

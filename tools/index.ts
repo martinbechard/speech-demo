@@ -6,11 +6,9 @@ import { navigationTool } from "./navigate"
 import type { NavigationDestination } from "@/lib/chat-session"
 
 import { askUser } from "./ask_user"
-import { githubRepo } from "./github_repo"
 import { getWebSearch } from "./web_search"
 
 const baseTools = {
-  github_repo: githubRepo,
   ask_user: askUser,
   navigate: navigationTool(),
   read_page: readPageTool(),
@@ -55,11 +53,6 @@ export type ReasoningMessagePart = Extract<
 >
 
 export type SourceUrlPart = Extract<ChatMessagePart, { type: "source-url" }>
-
-export type GithubRepoToolPart = Extract<
-  ChatMessagePart,
-  { type: "tool-github_repo" }
->
 
 export type AskUserToolPart = Extract<
   ChatMessagePart,

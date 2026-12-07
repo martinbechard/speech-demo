@@ -1,10 +1,14 @@
 "use client"
 
+// AI attribution: Modified with AI assistance.
+// Responsibility: Compose typed or dictated messages and preserve unsent drafts per chat.
+
 import * as React from "react"
 import { ArrowUpIcon, SquareIcon, MicIcon, MicOffIcon } from "lucide-react"
 
 import { CostPill } from "@/lib/cost-context"
 import { useDictation } from "@/hooks/use-dictation"
+import { useChatDraft } from "@/hooks/use-chat-draft"
 
 import { type ChatModel } from "@/lib/models"
 import { ModelSelect } from "@/components/model-select"
@@ -15,7 +19,9 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group"
 
+/** Render the composer; submitted text clears its draft, while navigation restores unsent edits. */
 export function PromptForm({
+  storageKey,
   active,
   models,
   model,
@@ -26,6 +32,7 @@ export function PromptForm({
   voiceControl,
   voiceRunning = false,
 }: {
+  storageKey: string
   voiceControl?: (dictating: boolean) => React.ReactNode
   voiceRunning?: boolean
   active: boolean
@@ -36,7 +43,7 @@ export function PromptForm({
   onSubmit: (text: string) => void
   onStop: () => void
 }) {
-  const [input, setInput] = React.useState("")
+  const [input, setInput] = useChatDraft(storageKey)
 
   const dictation = useDictation({
     active,
@@ -67,6 +74,7 @@ export function PromptForm({
     dictation.error,
     input,
     onSubmit,
+    setInput,
   ])
 
   function handleSubmit(event?: React.FormEvent) {

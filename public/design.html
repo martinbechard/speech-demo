@@ -1,0 +1,117 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fieldwork · Hybrid application design</title><style>
+:root{font-family:Segoe UI,Arial,sans-serif;color:#243e40;background:#f5f8f7;line-height:1.65}*{box-sizing:border-box}body{margin:0}header{background:#163d40;color:#fff;padding:52px max(30px,calc((100vw - 1100px)/2))}header p{color:#c8dcd6}h1{font-size:38px;line-height:1.2;margin:12px 0}h2{font-size:28px;line-height:1.3}nav{max-width:1100px;margin:24px auto;padding:20px 28px;background:#e5eeea;border-radius:12px}nav a{display:inline-block;margin:6px 22px 6px 0;color:#235c59}main{max-width:1100px;margin:auto;padding:0 24px 50px}section{scroll-margin-top:20px;background:white;padding:32px;margin:26px 0;border:1px solid #dde6e2;border-radius:16px}table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;vertical-align:top;padding:13px;border-bottom:1px solid #dce5e1}th{background:#edf4f1}code{overflow-wrap:anywhere;font-size:.9em}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf4f1;padding:18px;border-radius:8px;font-size:14px}figure{margin:24px 0;overflow:auto;border:1px solid #dbe7e1;padding:16px;border-radius:12px}svg{width:100%;min-width:600px;display:block}svg text{font-family:Segoe UI,Arial,sans-serif;font-size:19px;fill:#243e40}svg .small{font-size:16px}a{color:#235c59}a:focus-visible,summary:focus-visible{outline:3px solid #9ab6a5;outline-offset:4px}figcaption{color:#5b716c;font-size:14px;margin-top:12px}.classes{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.classes>div{border:1px solid #82aaa1;border-radius:8px;overflow:hidden}.classes strong{display:block;padding:12px;background:#dceee6}.classes pre{margin:0;border-radius:0}.relations{background:#f1f6f3;padding:14px;font-size:15px}footer{text-align:center;padding:20px;color:#5b716c}@media(max-width:650px){section{padding:18px}.classes{grid-template-columns:1fr}h1{font-size:30px}td,th{padding:8px;font-size:13px}}@media print{body{background:white}header{padding:20px;color:#163d40;background:white}header p{color:#456}nav{display:none}main{max-width:none;padding:0}section{border:0;padding:12px;break-before:page}figure{break-inside:avoid}svg{min-width:0}}
+.embedding{display:grid;grid-template-columns:3fr 2fr;gap:18px}.embedding div{border:1px solid #82aaa1;border-radius:8px;padding:18px;background:#edf5f2}.embedding div div{margin:18px 0;background:white}.source{font-size:13px;color:#526963;border-top:1px solid #dde6e2;padding-top:14px}h3{font-size:21px;margin-top:30px}details{padding:16px;background:#f5f8f7;border-radius:10px}summary{cursor:pointer;font-weight:600}@media(max-width:650px){.embedding{grid-template-columns:1fr}} </style></head><body><header><small>FIELDWORK / ENGINEERING DESIGN</small><h1>Fieldwork hybrid application design</h1>
+<p>A developer’s guide to embedding React chat in a Quarkus application with PrimeFaces and React pages.</p></header><nav aria-label="Contents"><a href="#introduction">Introduction</a><a href="#processes">How the application fits together</a><a href="#embed">Load React in a PrimeFaces page</a><a href="#navigation">Navigate between pages</a><a href="#persistence">Preserve chat state</a><a href="#build">Build and run</a><a href="#sources">Check the integration</a></nav><main>
+<section id="introduction"><h2>Introduction</h2>
+<p>Fieldwork is a sample application that demonstrates how PrimeFaces and React components and pages can work together in one application.</p>
+<p>A functional AI chatbox built with React appears as a popup over the PrimeFaces page. React pages also use the application’s layout and navigation, so users can move between PrimeFaces and React pages and continue their conversation.</p>
+<p>This design explains how the browser loads React, how the two UI technologies share a page, and how chat state survives navigation.</p></section>
+
+<section id="processes"><h2>How the application fits together</h2>
+<p>Quarkus serves the PrimeFaces pages, the React Customer page, and the compiled React JavaScript and CSS on port 3200. The browser downloads these files from Quarkus and runs React locally. The Customer page displays five fictional customers with an ID, name, company, city, and email address. The sample records are defined in <code>src/customer.tsx</code>; no customer database is required.</p>
+<p>A separate Node service on port 3100 handles AI requests. The browser sends chat requests to Quarkus; Java’s <code>ChatProxy</code> forwards them to Node and streams the replies back. The OpenAI API key stays on Node.</p>
+<figure><svg role="img" aria-labelledby="loading-title loading-desc" viewBox="0 0 960 410"><title id="loading-title">How the browser loads and uses React</title><desc id="loading-desc">Quarkus serves page HTML and the React bundle to the browser. The bundle renders chat and, on the Customer page, the React workspace. Chat requests pass from the browser through Quarkus to the Node AI service.</desc><defs><marker id="flow-arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6" fill="#477a78"/></marker></defs>
+<rect x="20" y="30" width="390" height="150" rx="8" fill="#edf5f2" stroke="#82aaa1"/><text x="40" y="65" font-weight="600">Quarkus · port 3200</text><text x="40" y="100">PrimeFaces HTML / customer.html</text><text x="40" y="135">widget.js + widget.css</text>
+<rect x="550" y="30" width="390" height="150" rx="8" fill="#edf5f2" stroke="#82aaa1"/><text x="570" y="65" font-weight="600">Browser</text><text x="570" y="100">React renders the chat popup</text><text x="570" y="135">and the Customer workspace</text>
+<path d="M410,90 H550" fill="none" stroke="#477a78" marker-end="url(#flow-arrow)"/><text x="480" y="75" text-anchor="middle" class="small">HTML + files</text>
+<path d="M550,160 H410" fill="none" stroke="#477a78" marker-end="url(#flow-arrow)"/><text x="480" y="205" text-anchor="middle" class="small">Chat requests</text>
+<rect x="20" y="280" width="390" height="100" rx="8" fill="#edf5f2" stroke="#82aaa1"/><text x="40" y="315" font-weight="600">Node AI service · port 3100</text><text x="40" y="350">Calls OpenAI and returns replies</text>
+<path d="M215,180 V280" fill="none" stroke="#477a78" marker-end="url(#flow-arrow)"/><text x="235" y="245" class="small">ChatProxy forwards requests</text></svg><figcaption>Quarkus serves the React files and forwards AI requests. Replies return through the same servers.</figcaption></figure>
+<p>The PrimeFaces page and React page use the same chat component. <code>ChatWidget</code> provides the popup panel; <code>Chat</code> handles the conversation and connects to the AI service.</p></section>
+
+<section id="embed"><h2>Load React in a PrimeFaces page</h2>
+<p>The widget build compiles the React components into <code>widget.js</code> and <code>widget.css</code>. Maven packages these files with the Java application. The page loads them from <code>/widget/</code>.</p>
+<p>The page provides an empty <code>fieldwork-chat</code> element. When the script runs, <code>createRoot</code> renders the React chat component inside that element. React owns its contents; PrimeFaces owns the rest of the page.</p>
+<p>Keep the chat element outside Faces forms and regions replaced by PrimeFaces AJAX updates. This lets actions such as <strong>Refresh projects</strong> update page content without destroying the chat component.</p>
+<h3>PrimeFaces page</h3>
+<p>This reduced XHTML example shows the chat container, file references, and boundary around the region that PrimeFaces updates.</p>
+<pre><code>&lt;html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:h="jakarta.faces.html" xmlns:p="primefaces"&gt;
+&lt;h:head&gt;
+  &lt;link rel="stylesheet" href="/widget/widget.css" /&gt;
+&lt;/h:head&gt;
+&lt;h:body&gt;
+  &lt;div data-assistant-page="true"&gt;
+    &lt;h1&gt;Projects&lt;/h1&gt;
+    &lt;h:form id="projects-form"&gt;
+      &lt;p:commandButton value="Refresh projects"
+                       update="project-cards" /&gt;
+      &lt;h:panelGroup id="project-cards" layout="block"&gt;
+        &lt;!-- Existing project content belongs here. --&gt;
+      &lt;/h:panelGroup&gt;
+    &lt;/h:form&gt;
+  &lt;/div&gt;
+  &lt;div id="fieldwork-chat" data-assistant-private="true"&gt;&lt;/div&gt;
+  &lt;script type="module" src="/widget/widget.js"&gt;&lt;/script&gt;
+&lt;/h:body&gt;
+&lt;/html&gt;</code></pre>
+<p><code>data-assistant-page</code> marks the workspace text the assistant can read. <code>data-assistant-private</code> excludes a region. The page reader also excludes hidden content and editable inputs, so chat receives the marked page content rather than the entire document.</p>
+<h3>React entry point</h3>
+<p><code>src/primefaces-chat.tsx</code> finds the chat container and renders <code>ChatWidget</code>. The host supplies the shared storage key, permitted destinations, and the function that changes pages.</p>
+<pre><code>const mount = document.getElementById("fieldwork-chat")
+if (mount) {
+  createRoot(mount).render(
+    &lt;TooltipProvider&gt;
+      &lt;ChatWidget
+        storageKey={HYBRID_CHAT_STORAGE_KEY}
+        destinations={HYBRID_DESTINATIONS}
+        onNavigate={navigateHybridPage}
+      /&gt;
+    &lt;/TooltipProvider&gt;
+  )
+}</code></pre>
+<p>The same entry point renders <code>Customer</code> into <code>customer-root</code> when that element exists. <code>customer.html</code> includes both containers and loads the same bundle, giving the React page its workspace and chat popup.</p></section>
+
+<section id="navigation"><h2>Navigate between pages</h2>
+<p>Selecting Customer loads <code>/customer.html</code>. Returning to a PrimeFaces page loads <code>/index.xhtml</code>, with a <code>view</code> parameter to select the workspace. Shared layout and navigation make the pages feel like one application.</p>
+<p>Each page change loads a new document. The browser creates a new React chat instance, which restores saved state. The chat component itself does not remain mounted between pages.</p>
+<p><code>HYBRID_DESTINATIONS</code> lists Overview, Projects, Customer, Team, and Settings. Both chat and the page navigation use these destinations. <code>navigateHybridPage</code> accepts only registered pages on this site.</p>
+<p>When text chat requests navigation, it waits for the reply to finish and checks that conversation history was saved before changing pages. If saving fails, it stays on the page and displays an error. Ordinary links do not wait for that check.</p>
+<p>A PrimeFaces AJAX refresh only replaces its selected page region, so chat stays mounted. A full page change ends active voice connections and does not resume an unfinished AI reply. Users must restart voice on the new page.</p></section>
+
+<section id="persistence"><h2>Preserve chat state</h2>
+<p>Both page types use <code>fieldwork:primefaces:chat:v1</code> as the chat storage key. Quarkus serves them from the same site, allowing the new page to read the state saved by the previous page.</p>
+<table><tr><th>State</th><th>How it survives navigation</th></tr>
+<tr><td>Conversation and selected model</td><td>Saved in <code>sessionStorage</code> and restored when chat mounts.</td></tr>
+<tr><td>Unsent draft</td><td>Saved on each edit and restored on mount. Back/Forward returns also reread the latest draft.</td></tr>
+<tr><td>Panel open state</td><td>Saved in <code>sessionStorage</code> and restored when the widget mounts.</td></tr>
+<tr><td>Voice and display preferences</td><td>Saved in <code>localStorage</code>, so they also survive browser restarts.</td></tr>
+<tr><td>Active voice connection and unfinished reply</td><td>Remain in memory and end when the document is replaced.</td></tr></table>
+<p>Sending a message clears the draft. <strong>New chat</strong> clears the conversation and draft while keeping preferences. Saved state is local to the browser; there is no server conversation database.</p>
+<p>If browser storage is unavailable, chat can still work on the current page, but state recovery is not guaranteed. Back/Forward may restore a cached page: only the draft explicitly rereads the latest saved value in that case.</p></section>
+
+<section id="build"><h2>Build and run</h2>
+<p>Use Java 21 or newer, Maven, Node 22 or newer, and pnpm 10. Run these commands from the repository root after <code>pnpm install</code>. Set <code>OPENAI_API_KEY</code> in the Node environment or root <code>.env.local</code> for AI features.</p>
+<ol>
+<li>If a clean build is needed, clean before generating the widget:<pre><code>mvn -f primefaces-demo/pom.xml clean</code></pre></li>
+<li>Build the React bundle:<pre><code>pnpm run build:primefaces</code></pre></li>
+<li>Package the Java application:<pre><code>mvn -f primefaces-demo/pom.xml package</code></pre></li>
+<li>Start the Node AI service:<pre><code>pnpm start</code></pre></li>
+<li>In a second terminal, start Quarkus:<pre><code>java -jar primefaces-demo/target/quarkus-app/quarkus-run.jar</code></pre></li>
+</ol>
+<p>Open <a href="http://127.0.0.1:3200/index.xhtml">Fieldwork on port 3200</a>. Rebuild the bundle and repackage Java after React changes. Java’s <code>fieldwork.chat-origin</code> setting must point to the Node service; its default uses port 3100.</p></section>
+
+<section id="sources"><h2>Check the integration</h2>
+<ol>
+<li>Open the PrimeFaces Projects view and expand chat. Enter an unsent draft.</li>
+<li>Select <strong>Refresh projects</strong> on the Projects view. The panel and draft should remain present.</li>
+<li>Navigate to Customer. Check that the five sample customers and their attributes appear. Return to the PrimeFaces page; the panel state and draft should be restored.</li>
+<li>Send a message asking the assistant to describe the current page. Check that its reply reflects the marked workspace.</li>
+<li>After the reply finishes, ask chat to navigate to Customer. Check that the page changes and the conversation remains visible.</li>
+<li>Reload the page, then test Back and Forward. Check draft recovery and the cached-page limitation described above.</li>
+<li>If using voice, navigate while connected. The new page should require a new voice connection.</li>
+</ol>
+<p>Run the storage and navigation tests:</p>
+<pre><code>node --import tsx --test tests/chat-draft.test.ts tests/chat-session.test.ts tests/hybrid-navigation.test.ts</code></pre>
+<p>After building the widget, run the Java integration tests:</p>
+<pre><code>mvn -f primefaces-demo/pom.xml test</code></pre>
+<p>These automated checks complement the browser steps; they do not verify real microphone use or successful OpenAI replies.</p>
+<h3>Implementation reference</h3>
+<table><tr><th>Integration concern</th><th>Files</th></tr>
+<tr><td>Bundle and React mounting</td><td><code>vite.widget.config.ts</code><br><code>src/primefaces-chat.tsx</code></td></tr>
+<tr><td>PrimeFaces and React host pages</td><td><code>primefaces-demo/src/main/resources/META-INF/resources/index.xhtml</code><br><code>primefaces-demo/src/main/resources/META-INF/resources/customer.html</code><br><code>src/customer.tsx</code></td></tr>
+<tr><td>Shared navigation</td><td><code>lib/hybrid-navigation.ts</code></td></tr>
+<tr><td>Chat and saved state</td><td><code>components/chat-widget.tsx</code><br><code>components/chat.tsx</code><br><code>lib/chat-session.ts</code><br><code>hooks/use-chat-draft.ts</code></td></tr>
+<tr><td>Page content supplied to chat</td><td><code>lib/page-context.ts</code></td></tr>
+<tr><td>AI request forwarding</td><td><code>primefaces-demo/src/main/java/demo/fieldwork/ChatProxy.java</code><br><code>server/index.ts</code></td></tr></table>
+</section></main><footer>Fieldwork · PrimeFaces and React integration</footer></body></html>

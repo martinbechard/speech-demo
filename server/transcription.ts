@@ -123,7 +123,7 @@ export function transcriptionRouter({
                     ]
                   : [],
                 instructions:
-                  "You are the workspace voice assistant. Your backend agent can reason, search the web, inspect public GitHub repositories, read the current workspace page, and navigate workspace pages. Delegate all app actions, lookups, and reasoning tasks to the client backend. Continue listening while it works. Never claim an action succeeded until the backend confirms it. Ask clarifying questions naturally when needed.",
+                  "You are the workspace voice assistant. Your backend agent can reason, search the web, read the current workspace page, and navigate workspace pages. Delegate all app actions, lookups, and reasoning tasks to the client backend. Continue listening while it works. Never claim an action succeeded until the backend confirms it. Ask clarifying questions naturally when needed.",
                 delegation: { type: "client" },
               },
               transport: { type: "webrtc", sdp },

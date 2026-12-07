@@ -12,6 +12,7 @@ import { Chat } from "@/components/chat"
 import { Button } from "@/components/ui/button"
 import type { NavigationOptions } from "@/lib/chat-session"
 import { MODELS } from "@/lib/models"
+import { saveDraft } from "@/lib/chat-draft"
 
 // Keep the chat mounted while minimized so messages and in-flight replies survive.
 export function ChatWidget({
@@ -153,6 +154,7 @@ export function ChatWidget({
             onClick={() => {
               try {
                 sessionStorage.removeItem(storageKey)
+                saveDraft(sessionStorage, storageKey, "")
               } catch {
                 /* Reset in-memory state anyway. */
               }

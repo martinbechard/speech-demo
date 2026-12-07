@@ -80,7 +80,7 @@ function App() {
           <div className="workspace-name">
             <span className="workspace-avatar">S</span>
             <div>
-              Studio workspace<small>Demo environment</small>
+              Studio workspace<small>React demo</small>
             </div>
           </div>
           <p className="nav-label">WORKSPACE</p>
@@ -128,7 +128,7 @@ function App() {
               Workspace <span>/</span> <strong>{view}</strong>
             </div>
             <div className="topbar-right">
-              <span className="demo-label">SAMPLE WORKSPACE</span>
+              <span className="demo-label">React demo</span>
               <Search size={18} aria-hidden="true" />
               <Bell size={18} aria-hidden="true" />
             </div>

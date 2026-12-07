@@ -7,7 +7,6 @@ import {
 } from "@/tools"
 import { MessageActions } from "@/components/message-actions"
 import { AskUserPart } from "@/components/parts/ask-user-part"
-import { GithubRepoPart } from "@/components/parts/github-repo-part"
 import { ReasoningPart } from "@/components/parts/reasoning-part"
 import { SourcesPart } from "@/components/parts/sources-part"
 import { TextPart } from "@/components/parts/text-part"
@@ -22,7 +21,6 @@ type StepPart = Extract<
   {
     type:
       | "reasoning"
-      | "tool-github_repo"
       | "tool-ask_user"
       | "tool-web_search"
       | "tool-navigate"
@@ -131,14 +129,6 @@ export function ChatMessage({
                         }
                       />
                     )
-                  case "tool-github_repo":
-                    return (
-                      <GithubRepoPart
-                        key={part.toolCallId}
-                        part={part}
-                        isStreaming={isStreaming}
-                      />
-                    )
                   case "tool-ask_user":
                     return <AskUserPart key={part.toolCallId} part={part} />
                   case "tool-web_search":
@@ -200,7 +190,6 @@ function isStepPart(part: ChatMessagePart): part is StepPart {
 
   return (
     part.type === "reasoning" ||
-    part.type === "tool-github_repo" ||
     part.type === "tool-navigate" ||
     part.type === "tool-read_page" ||
     part.type === "tool-web_search"

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<!-- AI attribution: Generated with AI assistance.
+     Responsibility: Render the Java-backed Fieldwork workspace and host the shared React chat. -->
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html"
+      xmlns:f="jakarta.faces.core" xmlns:ui="jakarta.faces.facelets" xmlns:p="primefaces" lang="en">
+<f:metadata>
+  <f:viewParam name="view" value="#{workspace.view}" />
+</f:metadata>
+<h:head>
+  <title>Fieldwork · PrimeFaces demo · #{workspace.label}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#173c40" />
+  <h:outputStylesheet library="primefaces" name="primeicons/primeicons.css" />
+  <link rel="stylesheet" href="/widget/widget.css" />
+  <link rel="stylesheet" href="/primefaces.css" />
+</h:head>
+<h:body>
+  <div class="workspace" data-assistant-page="true">
+    <aside class="sidebar">
+      <a class="brand" href="/index.xhtml"><span class="brand-mark">f.</span>fieldwork<span class="brand-dot">®</span></a>
+      <div class="workspace-name"><span class="workspace-avatar">S</span><div>Studio workspace<small>PrimeFaces + Java demo</small></div></div>
+      <p class="nav-label">WORKSPACE</p>
+      <nav aria-label="Workspace navigation">
+        <p:link outcome="/index" styleClass="#{workspace.view eq 'overview' ? 'active' : ''}"><i class="pi pi-th-large" aria-hidden="true" />Overview</p:link>
+        <p:link outcome="/index" styleClass="#{workspace.view eq 'projects' ? 'active' : ''}"><f:param name="view" value="projects" /><i class="pi pi-folder" aria-hidden="true" />Projects</p:link>
+        <a href="/customer.html"><i class="pi pi-id-card" aria-hidden="true" />Customer</a>
+        <p:link outcome="/index" styleClass="#{workspace.view eq 'team' ? 'active' : ''}"><f:param name="view" value="team" /><i class="pi pi-users" aria-hidden="true" />Team</p:link>
+        <p:link outcome="/index" styleClass="#{workspace.view eq 'settings' ? 'active' : ''}"><f:param name="view" value="settings" /><i class="pi pi-cog" aria-hidden="true" />Settings</p:link>
+      </nav>
+      <div class="sidebar-note"><span class="live-dot" /> Room to do your best work.<p>Projects, people, and a helping hand when you need it.</p></div>
+      <div class="profile"><span class="workspace-avatar">MB</span><div>Martin Bechard<small>Workspace owner</small></div></div>
+    </aside>
+    <div class="workspace-main">
+      <header class="topbar">
+        <div>Workspace <span>/</span> <strong>#{workspace.label}</strong></div>
+        <div class="topbar-right"><span class="demo-label">PrimeFaces + Java demo</span><i class="pi pi-search" aria-hidden="true" /><i class="pi pi-bell" aria-hidden="true" /></div>
+      </header>
+      <main class="dashboard">
+        <div class="page-heading">
+          <div><p class="eyebrow">YOUR WORK, IN FOCUS</p><h1>#{workspace.view eq 'overview' ? 'A good day to move things forward.' : workspace.label}</h1><p>A shared space for the details and the bigger picture.</p></div>
+          <span class="date-label">Friday, December 4</span>
+        </div>
+        <ui:fragment rendered="#{workspace.projectView}">
+          <section class="summary-grid" aria-label="Workspace summary">
+            <article><span>Active projects</span><strong>03<small>Across 3 teams</small></strong><div class="summary-rule" /></article>
+            <article><span>Tasks completed</span><strong>24<small>This week</small></strong><div class="summary-rule amber" /></article>
+            <article><span>Team members</span><strong>08<small>Working together</small></strong><div class="summary-rule lilac" /></article>
+          </section>
+          <section class="project-section">
+            <h:form id="projects-form">
+              <div class="section-heading"><h2>Work in motion</h2><p:commandButton value="Refresh projects" icon="pi pi-refresh" process="@this" update="project-cards" styleClass="refresh-projects" /></div>
+              <h:panelGroup id="project-cards" layout="block" styleClass="project-grid">
+                <ui:repeat value="#{workspace.projects}" var="project" varStatus="position">
+                  <article class="project-card">
+                    <div class="project-card-top"><span class="project-symbol" style="color: #{project.color}"><i class="pi pi-folder" aria-hidden="true" /></span><span class="project-number">0#{position.index + 1}</span></div>
+                    <h3>#{project.name}</h3><p>#{project.team}</p>
+                    <div class="progress-label"><span>#{project.status}</span><strong>#{project.progress}%</strong></div>
+                    <p:progressBar value="#{project.progress}" displayOnly="true" styleClass="fieldwork-progress" style="--project-color: #{project.color}" />
+                    <footer><span class="team-initials">#{project.people}</span><i class="pi pi-arrow-up-right" aria-hidden="true" /></footer>
+                  </article>
+                </ui:repeat>
+              </h:panelGroup>
+            </h:form>
+          </section>
+          <section class="activity-section">
+            <div class="section-heading"><h2>The latest</h2><span>Sample activity</span></div>
+            <div class="activity-row"><i class="pi pi-check-circle" aria-hidden="true" /><div><strong>Portal wireframes approved</strong><p>Jamie moved the design milestone to complete.</p></div><time>32 min ago</time></div>
+            <div class="activity-row"><i class="pi pi-circle" aria-hidden="true" /><div><strong>A fresh direction for the brand</strong><p>Casey shared the updated visual concepts.</p></div><time>2 hours ago</time></div>
+          </section>
+        </ui:fragment>
+        <ui:fragment rendered="#{not workspace.projectView}">
+          <section class="demo-page">
+            <h2>#{workspace.view eq 'team' ? 'Good work takes good people.' : 'Make room for your way of working.'}</h2>
+            <p>This is a sample #{workspace.label.toLowerCase()} page. The assistant in the corner is live—open it to start a conversation.</p>
+          </section>
+        </ui:fragment>
+        <footer class="workspace-footer">FIELDWORK / STUDIO WORKSPACE<span>Sample data · Live assistant</span></footer>
+      </main>
+    </div>
+  </div>
+  <!-- Keep React outside Faces forms and AJAX update targets so chat state survives partial updates. -->
+  <div id="fieldwork-chat" data-assistant-private="true" />
+  <script type="module" src="/widget/widget.js"></script>
+</h:body>
+</html>
