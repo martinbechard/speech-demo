@@ -159,6 +159,16 @@ Run persistence and navigation checks with `node --import tsx --test tests/chat-
 
 Live sessions are seeded with recent user/assistant history and the current app title/path. Switching back to text or dictation keeps voice turns in the chat history. Navigation updates the running voice session's page identity. The shared `read_page` tool returns a fresh snapshot captured for each backend request, limited to visible text inside `data-assistant-page`; it excludes the assistant panel, hidden content, form fields, editable content, and `data-assistant-private` regions. It cannot read other tabs. After navigation, a subsequent request captures the new page.
 
+### Live delegation settings and protocol
+
+Open **Chat settings → Delegation** to choose the backend model (Luna 6, Sol 6.2, or Astra 6) and thinking level (Model default, Low, Medium, High). **Use chat model** follows the composer selector. Settings persist locally under the widget storage key plus `:delegation`. Changes apply to the next backend request, including during an active Live session; running requests retain their captured settings. Ordinary typed chat and the Live speech model are unchanged.
+
+The Python `/api/speech/agent` contract accepts optional `reasoningEffort`, validates it, and forwards it as Responses `reasoning.effort` on every backend step. Model default omits that field. Backend trace events record the resolved model and thinking level. Node thinking-level forwarding remains a documented follow-up; use Python for these experiments. Opt-in navigation tests also accept `NAVIGATION_TEST_THINKING=low|medium|high`.
+
+Protocol audit (2026-12-07): the [official client delegation guide](https://developers.openai.com/api/docs/guides/live-delegation#configure-client-delegation) matches our `delegation: {type: "client"}` configuration. The browser receives `session.delegation.created`, captures application context, and calls our Python service. That service supplies its own backend instructions, tools, selected model, and structured final-action schema. Results use the original delegation ID in commentary/thinking append events. The Live model decides whether to initiate delegation; a spoken promise is not evidence that it did. Changing the delegated model or thinking level only affects requests after that event.
+
+A [November 22 community bug report](https://community.openai.com/t/gpt-live-1-1-the-voice-model-announces-a-backend-action-without-delegating-so-the-tool-is-never-called/1419303) describes GPT-Live 1.1 announcing backend actions without delegating, despite explicit prompting. That report uses Responses delegation, whereas this app uses client delegation. It is corroborating user evidence, not an official confirmation of our root cause. In a related [client delegate-only feature request](https://community.openai.com/t/feature-request-gpt-live-delegate-only-mode-model-hears-and-reports-speaks-only-appended-commentary/1408207), support acknowledged the request but gave no timeline. No fallback routing or navigation timing change was introduced by this settings update.
+
 ### Optional cost display
 
 **Display costs** is off by default and saved locally. One pill beside the microphone shows cumulative estimated USD for the connection. Starting a new voice/transcription connection, a Whisper recording, or New chat resets it. Stopping Live closes the connection (no paid standby) and leaves its final total visible. Duplicate cumulative Live usage reports replace the previous audio amount; late results from an older connection cannot change the new total.
@@ -205,3 +215,21 @@ Examples:
 The assistant receives only this explicitly registered form's four current field values in `pageContext.customerForm`. Other page inputs remain excluded. Text uses `customer_form` with `{fields: {name, company, city, email}, submit}`; nullable field values preserve the existing value, and empty strings clear it. Voice returns the same action in the final `customerForm` field, with `navigation: null`. The browser uses the visible form controller, validates required fields/email, rejects duplicate emails, saves, updates the table, and reports `filled`, `added`, `invalid`, or `unavailable`. It reports success only after browser storage succeeds. Form actions cannot run after leaving Customers or be combined with navigation in one voice reply. Interrupted tool calls are not replayed on reload.
 
 Verification: `tests/customer-form.test.ts`, `python_service/tests/test_customer_form.py`, and opt-in real-model checks with `RUN_LIVE_CUSTOMER_TESTS=1 node --import tsx --test tests/customer-form-live.test.ts`. Node service form support is deferred in `python_service/NODE_FOLLOWUPS.md`.
+
+
+### Browser navigation tracing
+
+Tracing is active in the shared browser widget. After a hesitant voice navigation, open **Chat settings → Diagnostics → Download browser trace**. Clear the trace before a focused reproduction if desired. The JSON stays local until you share it. It includes short user/assistant transcript excerpts (which can contain details you spoke), active request excerpts, IDs, and timings; it does not include microphone audio, full page snapshots, form snapshots, API keys, or request headers.
+
+The latest 600 events are retained in this tab's `sessionStorage` under `fieldwork:browser-trace:v1`, surviving same-tab page changes and reloads. Each string detail is capped at 600 characters. Old entries roll off; sequence numbers show ordering across page loads. If storage is blocked, the current page's in-memory trace can still be downloaded, but it cannot survive navigation. No trace is uploaded automatically.
+
+For DevTools, use `window.fieldworkTrace.events()` (or `console.table(window.fieldworkTrace.events())`), `.download()`, and `.clear()`.
+
+Read events in `sequence` order. `time` is wall time; `pageMs` is monotonic time since that document began, and resets on a new `pageId`. Voice events share `sessionId`; `delegationId` identifies a delegated request and `attemptId` distinguishes its backend attempts.
+
+- `voice.transcript` → `delegation.received` → `delegation.released`: speech reached the browser and Live delegated it. A missing delegation points to the Live layer, not the backend. Early delegations log `delegation.waiting-for-transcript`; duplicates log `delegation.duplicate-ignored`.
+- `request.scheduled` / `request.execute` → `backend.start` / `backend.headers` / `backend.result`: distinguish caption settling, HTTP latency, and final action selection. `backend.superseded` and `request.reconcile` explain responses replaced after newer speech. `backend.error` includes failures/aborts.
+- `navigation.queued` → `navigation.wait` → `navigation.ready`: the wait logs its reason (updated transcript, backend work, playback unavailable, audio playing, or the quiet interval), quiet time, and active request count. Wait changes and one-second heartbeats are logged, not every 100 ms poll.
+- `navigation.replaced` with a null destination means a current non-navigation reply cleared the old action. `voice.stop`, `voice.cleanup`, and `request.cancelled` explain stopping/inactivity. `navigation.host-call` → `navigation.assign` → `page.hide` → new `page.loaded` → `voice.auto-reconnect` shows the actual page handoff. A host callback returning alone does not prove that a new page loaded.
+
+This instrumentation does not change navigation delays, model prompts, or action selection. The shared frontend trace works with Python and Node; no Node backend port is required.

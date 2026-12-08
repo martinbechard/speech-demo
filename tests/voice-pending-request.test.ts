@@ -65,3 +65,26 @@ test("new delegation supersedes old work and stopping prevents retries", async (
   await delay(10)
   assert.equal(calls.length, 2)
 })
+
+test("tracing observes reconciliation and a broken observer cannot stop execution", async () => {
+  let calls = 0
+  const events: string[] = []
+  const queue = createPendingVoiceRequest(
+    async () => {
+      calls++
+      return true
+    },
+    0,
+    (event) => {
+      events.push(event)
+      throw Error("observer failed")
+    }
+  )
+  queue.request("test")
+  await until(() => calls === 1)
+  queue.transcriptChanged()
+  await until(() => calls === 2)
+  assert.ok(events.includes("request.scheduled"))
+  assert.ok(events.includes("request.held"))
+  queue.cancel()
+})

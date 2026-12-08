@@ -32,6 +32,9 @@ for (const [request, expected] of [
         signal: AbortSignal.timeout(85000),
         body: JSON.stringify({
           model: process.env.NAVIGATION_TEST_MODEL || "openai/gpt-6.2-sol",
+          ...(process.env.NAVIGATION_TEST_THINKING
+            ? { reasoningEffort: process.env.NAVIGATION_TEST_THINKING }
+            : {}),
           currentRequest: request,
           transcript: `user: Navigate to the team page\nassistant: Sure.\nuser: ${request}\nassistant: Okay.`,
           history:

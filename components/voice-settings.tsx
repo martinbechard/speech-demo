@@ -1,3 +1,10 @@
+import {
+  THINKING_LEVELS,
+  type DelegationSettings,
+  type ThinkingLevel,
+} from "@/lib/delegation-settings"
+import { MODELS } from "@/lib/models"
+import { clearBrowserTrace, downloadBrowserTrace } from "@/lib/browser-trace"
 // AI attribution: Modified with AI assistance.
 // Responsibility: Present compact connection, voice, and display settings.
 // Design: public/design.html#api-routing
@@ -19,6 +26,8 @@ const voiceDescriptions: Record<VoiceProvider, string> = {
 
 /** Keep section controls and close actions visible while the selected section scrolls. */
 export function VoiceSettings({
+  delegation,
+  onDelegationChange,
   voiceTimeout,
   onVoiceTimeoutChange,
   value,
@@ -30,6 +39,8 @@ export function VoiceSettings({
   apiConnection,
   onApiConnectionChange,
 }: {
+  delegation: DelegationSettings
+  onDelegationChange: (value: DelegationSettings) => string
   voiceTimeout: number
   onVoiceTimeoutChange: (value: number) => void
   displayCosts: boolean
@@ -105,17 +116,19 @@ export function VoiceSettings({
           </Button>
         </div>
         <nav className="settings-sections" aria-label="Settings sections">
-          {["Connection", "Voice", "Display"].map((name) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={section === name}
-              aria-controls="settings-section"
-              onClick={() => setSection(name)}
-            >
-              {name}
-            </button>
-          ))}
+          {["Connection", "Voice", "Delegation", "Display", "Diagnostics"].map(
+            (name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={section === name}
+                aria-controls="settings-section"
+                onClick={() => setSection(name)}
+              >
+                {name}
+              </button>
+            )
+          )}
         </nav>
         <div
           id="settings-section"
@@ -263,6 +276,92 @@ export function VoiceSettings({
                 Voice changes apply immediately and end the current recording or
                 session. OpenAI modes send microphone audio to OpenAI.
               </p>
+            </div>
+          )}
+          {section === "Delegation" && (
+            <div className="settings-stack">
+              <label className="settings-field">
+                Delegation model
+                <select
+                  value={delegation.model}
+                  onChange={(event) =>
+                    setNotice(
+                      onDelegationChange({
+                        ...delegation,
+                        model: event.target.value,
+                      })
+                    )
+                  }
+                >
+                  <option value="chat">Use chat model</option>
+                  {MODELS.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="settings-field">
+                Thinking level
+                <select
+                  value={delegation.thinking}
+                  onChange={(event) =>
+                    setNotice(
+                      onDelegationChange({
+                        ...delegation,
+                        thinking: event.target.value as ThinkingLevel,
+                      })
+                    )
+                  }
+                >
+                  {THINKING_LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {level === "default"
+                        ? "Model default"
+                        : level[0].toUpperCase() + level.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="settings-help">
+                Choose how the assistant handles delegated work during live
+                voice. Higher thinking levels may take longer. Changes apply to
+                the next backend request; work already running keeps its
+                settings.
+              </p>
+              <p className="settings-help">
+                These settings do not change the speech model or ordinary typed
+                chat. Thinking levels are supported by the Python agent service.
+              </p>
+              {notice && <p role="status">{notice}</p>}
+            </div>
+          )}
+          {section === "Diagnostics" && (
+            <div className="settings-stack">
+              <p>
+                Browser tracing keeps the latest 600 events in this tab,
+                including short transcript excerpts and navigation timing. It
+                survives page navigation and reloads. It is not uploaded
+                automatically.
+              </p>
+              <p>
+                After a hesitant navigation, download the trace before clearing
+                it. No microphone audio, page contents, customer form values or
+                API keys are recorded.
+              </p>
+              <Button onClick={downloadBrowserTrace}>
+                Download browser trace
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  clearBrowserTrace()
+                  setNotice("Browser trace cleared.")
+                }}
+              >
+                Clear browser trace
+              </Button>
+              {notice && <p role="status">{notice}</p>}
             </div>
           )}
           {section === "Display" && (

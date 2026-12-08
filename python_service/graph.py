@@ -198,6 +198,7 @@ def build_graph(context: Context, client: httpx.AsyncClient, key: str, voice: bo
             'max_output_tokens': 1200 if voice else 8192, 'stream': True, 'store': False,
             'include': ['reasoning.encrypted_content'],
             **({'text': reply_format(context)} if voice else {}),
+            **({'reasoning': {'effort': context.reasoningEffort}} if voice and context.reasoningEffort else {}),
         }) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():

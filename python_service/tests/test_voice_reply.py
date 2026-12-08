@@ -66,3 +66,31 @@ class VoiceReplyTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
             result = await run_agent(request, client, 'test')
         self.assertIsNone(result['navigation'])
+
+    async def test_delegation_model_and_effort_reach_every_upstream_step(self):
+        for model in ('openai/gpt-6-luna', 'openai/gpt-6.2-sol', 'openai/gpt-6-astra'):
+            for effort in (None, 'low', 'medium', 'high'):
+                with self.subTest(model=model, effort=effort):
+                    agent = self.request()
+                    agent.model = model
+                    agent.reasoningEffort = effort
+                    calls = []
+                    def upstream(request):
+                        body = json.loads(request.content)
+                        calls.append(body)
+                        self.assertEqual(body['model'], model.removeprefix('openai/'))
+                        if effort:
+                            self.assertEqual(body['reasoning'], {'effort': effort})
+                        else:
+                            self.assertNotIn('reasoning', body)
+                        if len(calls) == 1:
+                            return response_events(call('get_current_page_path'))
+                        return response_events(text='{"text":"","navigation":{"destination":"customer"},"customerForm":null}')
+                    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+                        result = await run_agent(agent, client, 'test')
+                    self.assertEqual(len(calls), 2)
+                    self.assertEqual(result['navigation']['destination'], 'customer')
+
+    def test_rejects_unsupported_thinking_level(self):
+        with self.assertRaises(ValueError):
+            Agent.model_validate({**self.request().model_dump(), 'reasoningEffort': 'extreme'})

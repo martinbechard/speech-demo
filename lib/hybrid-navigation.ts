@@ -1,3 +1,4 @@
+import { traceBrowser } from "./browser-trace"
 // AI attribution: Generated with AI assistance.
 // Responsibility: Share destinations and safe page handoffs across the Quarkus-hosted UIs.
 import type { NavigationDestination } from "./chat-session"
@@ -35,5 +36,8 @@ export function navigateHybridPage(
   ) {
     throw new Error("This page is not available in the workspace.")
   }
+  traceBrowser("navigation.assign", {
+    destination: destination.pathname + destination.search,
+  })
   target.assign(destination.href)
 }

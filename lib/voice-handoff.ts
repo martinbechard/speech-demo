@@ -6,6 +6,12 @@ export function createVoiceHandoff(now: number) {
     activity(now: number) {
       lastActivity = now
     },
+    snapshot(now: number) {
+      return {
+        quietForMs: Math.round(Math.max(0, now - lastActivity)),
+        requiredQuietMs: 1800,
+      }
+    },
     ready(now: number, quiet = true) {
       if (!quiet) lastActivity = now
       return quiet && now - lastActivity >= 1800

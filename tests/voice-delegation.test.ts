@@ -24,3 +24,23 @@ test("transcript before delegation executes immediately and a new session waits 
   reconnected.receive("restored")
   assert.deepEqual(calls, ["first", "next"])
 })
+
+test("trace distinguishes waiting and duplicate delegation without changing execution", () => {
+  const events: string[] = []
+  const calls: string[] = []
+  const queue = createVoiceDelegations(
+    (id) => calls.push(id),
+    (event) => {
+      events.push(event)
+      throw Error("observer failed")
+    }
+  )
+  queue.receive("one")
+  queue.receive("one")
+  queue.transcriptReady()
+  assert.deepEqual(calls, ["one"])
+  assert.deepEqual(events, [
+    "delegation.waiting-for-transcript",
+    "delegation.duplicate-ignored",
+  ])
+})

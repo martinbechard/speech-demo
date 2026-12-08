@@ -343,6 +343,7 @@ class Chat(Context):
 
 
 class Agent(Context):
+    reasoningEffort: Literal['low', 'medium', 'high'] | None = None
     currentRequest: str | None = Field(default=None, min_length=1, max_length=6000)
     transcript: str = Field(min_length=1, max_length=60000)
     history: str = Field(default='', max_length=30000)

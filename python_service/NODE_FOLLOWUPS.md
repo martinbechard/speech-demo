@@ -26,3 +26,8 @@ Python Live now acknowledges each fresh navigation request with one short senten
 ## Customers form controls (Python only)
 
 Port the conditional `customer_form` text tool, customer form snapshot/input validation, and final voice `customerForm` action from `customer_actions.py`, `contracts.py`, `graph.py`, and `voice_reply.py`. Include the missing-detail, fill-only, submit, unavailable-page, and conflicting-action tests. The shared frontend supports the action already; Node does not advertise it. Browser storage and validation belong to the registered Customers form controller, not backend tools or arbitrary DOM selectors.
+
+
+## Delegation model and thinking settings
+
+The shared Settings dialog now offers a separate delegation model (or Use chat model) and Model default/Low/Medium/High thinking. `/api/speech/agent` receives the resolved `model` plus optional `reasoningEffort`. Python validates effort and sends `reasoning.effort` on every Responses step. Port that validation and forwarding to Node before claiming thinking-level parity; Node model selection already uses the request model. The Live speech model and client-delegation mode are unchanged. Preferences persist under `<widget storage key>:delegation` in localStorage.

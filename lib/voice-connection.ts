@@ -1,3 +1,4 @@
+import { traceBrowser } from "./browser-trace"
 // AI attribution: Modified with AI assistance.
 // Responsibility: Own a cancellable browser voice connection and its server handshake.
 // Design: public/design.html#api-routing
@@ -51,12 +52,14 @@ export function openVoiceConnection({
     }
   }
   const fail = (message: string) => {
+    traceBrowser("transport.error", { mode, message })
     if (!closed) {
       onError(message)
       close()
     }
   }
   peer.onconnectionstatechange = () => {
+    traceBrowser("transport.state", { mode, state: peer.connectionState })
     if (
       peer.connectionState === "failed" ||
       peer.connectionState === "disconnected"
@@ -153,6 +156,7 @@ export function openVoiceConnection({
         })
       }
       if (closed) return
+      traceBrowser("transport.handshake-start", { mode })
       const response = await fetch(`${apiBase}/api/speech/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -162,6 +166,10 @@ export function openVoiceConnection({
           ...(mode === "live" ? { context } : {}),
         }),
         signal: controller.signal,
+      })
+      traceBrowser("transport.handshake-response", {
+        mode,
+        status: response.status,
       })
       const result = (await response.json()) as {
         sdp?: unknown

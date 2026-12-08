@@ -1,3 +1,8 @@
+import {
+  readDelegationSettings,
+  type DelegationSettings,
+} from "@/lib/delegation-settings"
+import { traceBrowser } from "@/lib/browser-trace"
 // AI attribution: Modified with AI assistance.
 // Responsibility: Host persistent chat preferences and the workspace chat panel.
 // Design: public/design.html#api-routing
@@ -9,6 +14,7 @@ import { MessageCircle, Minus, Plus, Sparkles } from "lucide-react"
 import { VoiceSettings } from "@/components/voice-settings"
 import {
   VoiceSettingsContext,
+  DelegationSettingsContext,
   VoiceTimeoutContext,
   PrimeDictationContext,
   type VoiceProvider,
@@ -29,6 +35,24 @@ export function ChatWidget({
   onNavigate?: NavigationOptions["onNavigate"]
   storageKey?: string
 }) {
+  useEffect(() => {
+    traceBrowser("widget.mounted")
+  }, [])
+  const [delegation, setDelegation] = useState(() =>
+    readDelegationSettings(
+      { getItem: (key) => localStorage.getItem(key) },
+      storageKey
+    )
+  )
+  function changeDelegation(value: DelegationSettings) {
+    setDelegation(value)
+    try {
+      localStorage.setItem(`${storageKey}:delegation`, JSON.stringify(value))
+      return "Delegation settings saved. Applies to the next backend request."
+    } catch {
+      return "Applied for this page only; browser storage is unavailable."
+    }
+  }
   const [apiConnection, setApiConnection] = useState(() =>
     readApiConnection(
       { getItem: (key) => localStorage.getItem(key) },
@@ -163,6 +187,8 @@ export function ChatWidget({
             </p>
           </div>
           <VoiceSettings
+            delegation={delegation}
+            onDelegationChange={changeDelegation}
             apiConnection={apiConnection}
             onApiConnectionChange={changeApiConnection}
             voiceTimeout={voiceTimeout}
@@ -200,25 +226,27 @@ export function ChatWidget({
           </Button>
         </header>
         <ApiBaseContext.Provider value={apiBase}>
-          <VoiceSettingsContext.Provider value={voiceProvider}>
-            <PrimeDictationContext.Provider value={primeDictation}>
-              <DisplayCostsContext.Provider value={displayCosts}>
-                <VoiceTimeoutContext.Provider value={voiceTimeout}>
-                  <CostProvider key={thread}>
-                    <Chat
-                      key={thread}
-                      models={MODELS}
-                      active={open}
-                      storageKey={storageKey}
-                      navigation={
-                        onNavigate ? { destinations, onNavigate } : undefined
-                      }
-                    />
-                  </CostProvider>
-                </VoiceTimeoutContext.Provider>
-              </DisplayCostsContext.Provider>
-            </PrimeDictationContext.Provider>
-          </VoiceSettingsContext.Provider>
+          <DelegationSettingsContext.Provider value={delegation}>
+            <VoiceSettingsContext.Provider value={voiceProvider}>
+              <PrimeDictationContext.Provider value={primeDictation}>
+                <DisplayCostsContext.Provider value={displayCosts}>
+                  <VoiceTimeoutContext.Provider value={voiceTimeout}>
+                    <CostProvider key={thread}>
+                      <Chat
+                        key={thread}
+                        models={MODELS}
+                        active={open}
+                        storageKey={storageKey}
+                        navigation={
+                          onNavigate ? { destinations, onNavigate } : undefined
+                        }
+                      />
+                    </CostProvider>
+                  </VoiceTimeoutContext.Provider>
+                </DisplayCostsContext.Provider>
+              </PrimeDictationContext.Provider>
+            </VoiceSettingsContext.Provider>
+          </DelegationSettingsContext.Provider>
         </ApiBaseContext.Provider>
       </section>
       <Button
